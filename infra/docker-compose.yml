@@ -6,3 +6,17 @@ services:
     container_name: customer-service
     ports:
       - "8081:8081"
+
+  api-gateway:
+    build:
+      context: ..
+      dockerfile: services/api-gateway/Dockerfile
+    container_name: api-gateway
+    ports:
+      - "8080:8080"
+    depends_on:
+      - customer-service
+    environment:
+      # Inside a container localhost is the container itself, so the gateway
+      # must address its neighbour by its Compose service name.
+      CUSTOMER_SERVICE_URI: http://customer-service:8081
