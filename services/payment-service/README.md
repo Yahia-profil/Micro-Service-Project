@@ -8,18 +8,25 @@
 - **Depends on:** Config Server (8888), Eureka (8761), Kafka (9092)
 
 ## Endpoints
-To be filled while the service is built. The contract lives in
-`contracts/openapi/payment-service.yaml` and is merged before the code.
+- `POST /api/payments` returns 201 for a new payment, 200 on an equivalent replay,
+  or 409 when the key was previously used with different inputs.
+- `GET /api/payments/{id}` reads a payment. `GET /api/payments?bookingId=12` lists
+  the booking's payments, newest first.
+- `forceOutcome` supports APPROVED (default), DECLINED, and UNAVAILABLE.
+  See `contracts/openapi/payment-service.yaml`.
 
 ## Kafka
-Naming, partitions, keys and consumer group are defined in
-`docs/equipe/02-kafka-et-topics.md`. This service uses `payment-service` as its group id.
+APPROVED publishes `ticketflow.payment.succeeded`. DECLINED and UNAVAILABLE publish
+`ticketflow.payment.failed`, with the specific outcome in `payload.status`.
+The payment row stores its event until the broker acknowledges it. Retries preserve
+the UUID and use bookingId as the key. HTTP replays add no event.
+H2 is in memory. Restarting the service discards payments and pending events.
 
 ## Run
 Start Config Server, Eureka and Kafka first, then:
 
 ```powershell
-docker compose -f infra/docker-compose.yml up -d kafka
+docker compose -f infra/docker-compose.yml up kafka-init
 .\mvnw.cmd -pl services/payment-service -am spring-boot:run
 ```
 
