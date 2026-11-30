@@ -1,0 +1,8 @@
+# Copy to application-local.yml (git-ignored) and run with --spring.profiles.active=local.
+# The "local" profile also enables POST /dev/booking-confirmed, which simulates a
+# ticketflow.booking.confirmed message without a broker or booking-service.
+ticketflow:
+  ticket:
+    # Any random string of 32+ characters, the same in checkin-service. Example generator (PowerShell):
+    # [Convert]::ToBase64String((1..32 | ForEach-Object { Get-Random -Maximum 256 }))
+    hmac-secret: change-me-to-a-random-string-of-32-chars-or-more

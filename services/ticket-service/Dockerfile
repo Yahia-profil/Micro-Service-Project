@@ -7,4 +7,5 @@ FROM eclipse-temurin:21-jre
 WORKDIR /app
 COPY --from=build /workspace/services/ticket-service/target/*.jar app.jar
 EXPOSE 8086
+# The HMAC secret is NOT baked into the image: pass TICKET_HMAC_SECRET at runtime.
 ENTRYPOINT ["java", "-jar", "app.jar"]
