@@ -100,3 +100,5 @@ To be defined (MIT recommended for an educational project).
 ## Author
 
 **AHAIDOUS Khadija**   | [GitHub](https://github.com/kahaidous>) · [LinkedIn](https://www.linkedin.com/in/khadijaahaidous)
+
+<!-- Temporary change to validate branch protection and CI. -->
