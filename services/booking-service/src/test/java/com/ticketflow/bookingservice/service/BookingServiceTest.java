@@ -49,7 +49,7 @@ class BookingServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new BookingService(bookings, transitions, eventClient, "PT15M");
+        service = new BookingService(bookings, transitions, eventClient, "PT15M", null, "local");
     }
 
     private BookingRequest request(String key) {

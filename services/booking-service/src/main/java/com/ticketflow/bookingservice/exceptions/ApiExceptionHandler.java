@@ -3,6 +3,7 @@ package com.ticketflow.bookingservice.exceptions;
 import feign.FeignException;
 import feign.RetryableException;
 import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
+import org.springframework.cloud.client.circuitbreaker.NoFallbackAvailableException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
@@ -29,7 +30,7 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
      * Connection refused, timeout or an open circuit: the reservation is not created and
      * the caller gets an explicit 503. No fallback ever pretends the event is available.
      */
-    @ExceptionHandler({RetryableException.class, CallNotPermittedException.class})
+    @ExceptionHandler({RetryableException.class, CallNotPermittedException.class, NoFallbackAvailableException.class})
     ResponseEntity<Void> remoteUnavailable() {
         return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).build();
     }
