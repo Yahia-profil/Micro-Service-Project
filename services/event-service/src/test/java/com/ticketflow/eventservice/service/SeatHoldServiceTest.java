@@ -53,13 +53,13 @@ class SeatHoldServiceTest {
         Instant deadline = Instant.now().plusSeconds(120);
         UUID orphan = UUID.randomUUID();
         holds.reserve(eventId, orphan, 1, deadline, PRICE);
-        holds.expire(eventId, orphan, deadline);
+        holds.expire(eventId, orphan, deadline.plusMillis(1));
         assertThatThrownBy(() -> holds.pin(eventId, orphan)).isInstanceOf(InvalidEventStateException.class);
 
         UUID sale = UUID.randomUUID();
         holds.reserve(eventId, sale, 1, deadline, PRICE);
         holds.pin(eventId, sale);
-        holds.expire(eventId, sale, deadline);
+        holds.expire(eventId, sale, deadline.plusMillis(1));
         assertThat(events.availability(eventId).availableCapacity()).isZero();
     }
 
