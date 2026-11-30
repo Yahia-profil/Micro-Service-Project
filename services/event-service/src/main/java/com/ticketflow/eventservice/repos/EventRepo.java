@@ -2,6 +2,9 @@ package com.ticketflow.eventservice.repos;
 
 import com.ticketflow.eventservice.entities.Event;
 import com.ticketflow.eventservice.entities.EventStatus;
+import jakarta.persistence.LockModeType;
+import java.util.Optional;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -10,6 +13,10 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 public interface EventRepo extends JpaRepository<Event, Long> {
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select e from Event e where e.id = :id")
+    Optional<Event> findLockedById(@Param("id") Long id);
 
     Page<Event> findByStatus(EventStatus status, Pageable pageable);
 
@@ -40,10 +47,10 @@ public interface EventRepo extends JpaRepository<Event, Long> {
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("""
             update Event e
-               set e.reservedCapacity = e.reservedCapacity + :quantity
+               set e.reservedCapacity = e.reservedCapacity + :quantity, e.version = e.version + 1
              where e.id = :id
                and e.status = :status
-               and e.reservedCapacity + :quantity <= e.totalCapacity
+               and :quantity <= e.totalCapacity - e.reservedCapacity
             """)
     int reserveSeats(@Param("id") Long id,
                      @Param("quantity") int quantity,
@@ -53,9 +60,9 @@ public interface EventRepo extends JpaRepository<Event, Long> {
     @Modifying(clearAutomatically = true, flushAutomatically = true)
     @Query("""
             update Event e
-               set e.reservedCapacity = e.reservedCapacity - :quantity
+               set e.reservedCapacity = e.reservedCapacity - :quantity, e.version = e.version + 1
              where e.id = :id
-               and e.reservedCapacity >= :quantity
+               and e.reservedCapacity - e.managedCapacity >= :quantity
             """)
     int releaseSeats(@Param("id") Long id, @Param("quantity") int quantity);
 }

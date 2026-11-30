@@ -1,5 +1,11 @@
 # event-service
 
+Booking utilise les routes internes `/internal/events/{eventId}/holds/{holdId}`.
+`PUT` retient la quantité au prix courant jusqu'à l'échéance et `PUT .../pin`
+protège les places pendant la décision de paiement. `DELETE` restitue la même
+retenue de façon idempotente. Ces routes utilisent Eureka directement et ne sont
+pas routées par le gateway. Les retenues ordinaires expirent dans le catalogue.
+
 > Events catalogue and seat inventory of TicketFlow.
 
 ## Concept illustrated
