@@ -27,7 +27,8 @@ function Read-Post($task) {
 }
 
 function Read-Api($path) {
-    Invoke-RestMethod "$Gateway/api/$path" -TimeoutSec 10
+    $response = Invoke-RestMethod "$Gateway/api/$path" -TimeoutSec 10
+    $response
 }
 
 function Wait-For($scenario, [scriptblock]$condition, [int]$seconds = 30) {
