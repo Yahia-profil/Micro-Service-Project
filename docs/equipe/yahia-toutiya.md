@@ -56,18 +56,18 @@ A. payment-service (port 8084), package com.ticketflow.paymentservice
   Rejeu même clé + même payload -> 200 avec le paiement existant ; payload différent -> 409.
 - status APPROVED|DECLINED|UNAVAILABLE ; forceOutcome sert à la démo, défaut APPROVED ;
   amount doit être > 0.
-- Entité Payment avec idempotencyKey unique. Publie payment.approved.v1 ou payment.declined.v1.
+- Entité Payment avec idempotencyKey unique. Publie ticketflow.payment.succeeded ou ticketflow.payment.failed.
 - Brancher booking : PaymentClient Feign + circuit breaker, montant = booking.totalAmount,
   clé dérivée de la réservation ; garder payment.mode=local comme repli. Seul l'intégrateur
   modifie booking.
 - Tests : rejeu, approved, declined, unavailable, conflit de clé, montant invalide.
 B. audit-service (port 8092), package com.ticketflow.auditservice
-- Consomme tous les événements de domaine *.v1 et stocke audit_entries
+- Consomme tous les événements de domaine ticketflow.* et stocke audit_entries
   (eventId unique, type, entityId, payload, occurredAt).
 - GET /api/audit?entityType=&entityId=&limit= ; rejeu idempotent.
 C. Intégrateur
 - Créer develop depuis feature/step-08-resilience, les 10 modules vides qui démarrent, les
-  contrats dans contracts/openapi, les topics Kafka versionnés, l'outbox côté booking,
+  contrats dans contracts/openapi, les topics Kafka `ticketflow.*` (noms stables, version dans l'enveloppe), l'outbox côté booking,
   infra/docker-compose.yml (profils core|full|stubs), la CI par module, CODEOWNERS et le
   template de PR. Merger les PR vers develop, puis develop -> main en fin de sprint.
 
@@ -165,14 +165,15 @@ Invoke-RestMethod http://localhost:8082/api/events
 Invoke-RestMethod http://localhost:8083/api/bookings
 ```
 
-Créer maintenant le squelette que tout le monde attend (voir §5), puis compiler :
+Le squelette des 10 modules existe déjà (voir §5) ; vérifie ton périmètre puis compile :
 
 ```powershell
 .\mvnw.cmd -B -ntp -pl services/payment-service,services/audit-service -am verify
 ```
 
-Kafka n'est pas encore dans le projet : tu l'ajoutes dans le Compose et tu figes les
-topics. En attendant, les autres services tournent en mode `local` (H2 + logs).
+Kafka : conventions et topics sont figés (`docs/equipe/02-kafka-et-topics.md`), le broker
+est dans `infra/docker-compose.yml` et les topics se créent avec `infra/kafka-init.ps1`.
+Spring Kafka est déjà dans les modules ; il reste l'outbox côté `booking`.
 
 ## 3. payment-service (port 8084)
 
@@ -196,7 +197,7 @@ Règles :
   existant. Même clé + payload différent → `409`.
 - `status` ∈ `APPROVED | DECLINED | UNAVAILABLE`. `forceOutcome` sert à la démo ;
   par défaut `APPROVED`. `amount` doit être > 0.
-- Chaque paiement publie `payment.approved.v1` ou `payment.declined.v1`.
+- Chaque paiement publie `ticketflow.payment.succeeded` ou `ticketflow.payment.failed`.
 
 Étapes :
 1. Module Spring Boot (copie `booking-service` : pom, package, port).
@@ -215,22 +216,22 @@ But : journal central, en lecture seule, de tous les événements de domaine.
 | GET | `/api/audit?entityType=&entityId=&limit=` | rechercher des traces |
 
 Étapes :
-1. Consommateur Kafka sur les topics `*.v1` du projet (booking, payment, ticket…).
+1. Consommateur Kafka sur les topics `ticketflow.*` du projet (booking, payment, ticket…).
 2. Table `audit_entries` : `eventId` (unique), `type`, `entityId`, `payload`, `occurredAt`.
 3. Idempotence : un événement rejoué ne crée pas de doublon.
 4. API de recherche + tests (rejeu, filtre, limite).
 
 Optionnel : purge par date, export CSV.
 
-## 5. Rôle intégrateur (à faire en premier, ça débloque tout le monde)
+## 5. Rôle intégrateur (fait en grande partie, ça débloque tout le monde)
 
-- Créer `develop` et les 10 modules vides (Actuator, Eureka, config client, Dockerfile)
-  qui démarrent : payment, audit, notification, ticket, checkin, invoice, waitlist,
-  pricing, reporting, ai-assistant.
-- `contracts/openapi/*.yaml` : un fichier par service, mergé avant le code.
-- Topics Kafka versionnés + outbox côté `booking` (petit branchement sur le socle TP).
-- `infra/docker-compose.yml` : profils `core`, `full`, `stubs`.
-- CI par module (`-pl services/<module> -am`), `CODEOWNERS`, template de PR.
+- `develop` est poussée et les 10 modules vides existent (Actuator, Eureka, config
+  client, Kafka, H2, Dockerfile) ; `verify` passe sur les 17 modules.
+- `contracts/README.md`, les stubs `contracts/openapi/*.yaml` et le schéma d'enveloppe
+  sont en place ; les endpoints se détaillent avant leur implémentation.
+- Topics Kafka `ticketflow.*` figés + reste l'outbox côté `booking`.
+- `infra/docker-compose.yml` (Kafka inclus) : reste les profils `core`, `full`, `stubs`.
+- CI, `CODEOWNERS` et template de PR sont en place ; vérifier la CI par module.
 - Merge des PR vers `develop`, `develop → main` en fin de sprint.
 
 ## 6. Optionnel / bonus

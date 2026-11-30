@@ -1,0 +1,55 @@
+# Infrastructure locale
+
+`docker-compose.yml` contient le socle TicketFlow (config, discovery, gateway, customer,
+event, booking) **et Kafka** (mode KRaft, image `apache/kafka:4.0.0`).
+
+## Démarrer uniquement Kafka (recommandé au début)
+
+```powershell
+docker compose -f infra/docker-compose.yml up -d kafka
+powershell -ExecutionPolicy Bypass -File infra/kafka-init.ps1
+docker exec kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --list
+```
+
+L'initialisation crée les topics du registre (`docs/equipe/02-kafka-et-topics.md`) de
+façon idempotente (`--if-not-exists`) et applique `cleanup.policy=compact` sur
+`ticketflow.booking.status`.
+
+## Démarrer tout le socle
+
+```powershell
+docker compose -f infra/docker-compose.yml up -d --build
+```
+
+Les services compilés dans Compose utilisent `kafka:9092`. Un service lancé sur la
+machine (IntelliJ, `spring-boot:run`) utilise `localhost:9092`.
+
+## Adresses et listeners
+
+Deux listeners sont déclarés, car un listener unique ne peut pas annoncer à la fois
+`kafka:9092` (réseau Docker) et `localhost:9092` (machine) :
+
+- `PLAINTEXT` écoute sur 9092 et annonce `kafka:9092` ;
+- `EXTERNAL` écoute sur 9094 dans le conteneur et annonce `localhost:9092` ;
+  le port 9092 de la machine est mappé sur 9094 (`"9092:9094"`).
+
+C'est la correction du YAML du TP6 : deux listeners sur le même port font échouer le
+démarrage (`Each listener must have a different port`).
+
+## Données
+
+Le volume nommé `kafka-data` conserve les topics et messages :
+
+```powershell
+docker compose -f infra/docker-compose.yml stop kafka    # conserve
+docker compose -f infra/docker-compose.yml down          # conserve le volume
+docker compose -f infra/docker-compose.yml down -v       # efface les données
+```
+
+La création automatique de topics est désactivée : sans `kafka-init`, un topic manquant
+produit une erreur explicite au lieu d'un topic mal configuré.
+
+## Propriété
+
+`infra/` est réservé à l'intégrateur (`@Yahia-profil`). Les topics se modifient dans
+`kafka-init.sh` + le registre, jamais à la main sur le broker.

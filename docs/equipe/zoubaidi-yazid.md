@@ -50,7 +50,7 @@ et les scénarios de démonstration.
 
 TRAVAIL DÉTAILLÉ :
 A. invoice-service (port 8088), package com.ticketflow.invoiceservice
-- Consomme payment.approved.v1 et crée une seule facture par paiement (paymentId unique).
+- Consomme ticketflow.payment.succeeded et crée une seule facture par paiement (paymentId unique).
 - Entité Invoice : paymentId unique, bookingId, customerId, number (INV-AAAA-000123),
   amount, issuedAt.
 - GET /api/invoices/{id}, GET /api/invoices?bookingId=, GET /api/invoices?customerId=.
@@ -94,7 +94,7 @@ C. Transverse
 9. Ne jamais confirmer une réservation sans paiement approuvé.
 10. Aucune dépendance synchrone vers un service optionnel (notification, ticket, invoice,
     waitlist, reporting, audit, ai) : ils sont en aval et ne bloquent jamais l'achat.
-11. Une facture ne doit jamais être émise autrement que sur payment.approved.v1.
+11. Une facture ne doit jamais être émise autrement que sur ticketflow.payment.succeeded.
 
 === CE QUE J'ATTENDS DE TOI (IA) ===
 - Réponds en français, code et identifiants en anglais.
@@ -158,7 +158,7 @@ But : produire une facture pour chaque paiement approuvé, une seule fois.
 | GET | `/api/invoices?bookingId=` | facture d'une réservation |
 | GET | `/api/invoices?customerId=` | factures d'un client |
 
-- Consomme `payment.approved.v1`.
+- Consomme `ticketflow.payment.succeeded`.
 - Table `invoices` : `paymentId` unique (idempotence), `bookingId`, `customerId`,
   `number`, `amount`, `issuedAt`.
 - Numérotation lisible : `INV-2026-000123`.
@@ -242,7 +242,7 @@ git push --force-with-lease
 
 1. Ouvre une PR `feature/invoice-reporting` → **`develop`** (jamais vers `main`).
 2. Joins une « note d'intégration » à la PR : routes gateway (`/api/invoices/**`,
-   `/api/reports/**`), ports 8088/8091, topics consommés (`payment.approved.v1`, événements
+   `/api/reports/**`), ports 8088/8091, topics consommés (`ticketflow.payment.succeeded`, événements
    booking/payment/ticket/checkin), blocs Compose + healthchecks, `docs/demo.md`, commande
    de démo.
 3. Yahia relit, ajoute les fichiers partagés (gateway, `ticketflow-config`, Compose), puis

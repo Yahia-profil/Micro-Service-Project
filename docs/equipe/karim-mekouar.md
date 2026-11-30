@@ -50,18 +50,18 @@ contrat et le test de concurrence.
 
 TRAVAIL DÉTAILLÉ :
 A. ticket-service (port 8086), package com.ticketflow.ticketservice
-- Consomme booking.confirmed.v1 et crée un seul billet par réservation (bookingId unique).
+- Consomme ticketflow.booking.confirmed et crée un seul billet par réservation (bookingId unique).
 - Entité Ticket : bookingId unique, eventId, customerId, code, qrPayload, issuedAt.
 - qrPayload = données + signature HMAC (secret lu en configuration, jamais dans Git) ;
   contient bookingId, eventId, ticketCode, issuedAt.
-- GET /api/tickets/{bookingId}, GET /api/tickets/code/{code}. Publie ticket.issued.v1.
+- GET /api/tickets/{bookingId}, GET /api/tickets/code/{code}. Publie ticketflow.ticket.issued.
 - Un événement rejoué ne crée pas de doublon.
 B. checkin-service (port 8087), package com.ticketflow.checkinservice
 - POST /api/checkins {qrPayload} : vérifie la signature EN LOCAL (aucun appel à ticket-service
   au runtime) et marque le billet utilisé.
   400 signature invalide, 404 billet inconnu, 409 billet déjà scanné.
 - Entité Checkin : ticketCode unique, eventId, checkedInAt. GET /api/checkins?eventId=.
-- Publie ticket.checked_in.v1.
+- Publie ticketflow.ticket.checked-in.
 C. Transverse : un test de contrat par service consommé, et le test de concurrence de
    event-service (20 threads, capacité 5, exactement 5 succès, zéro survente).
 
@@ -164,13 +164,13 @@ But : émettre un billet par réservation confirmée, une seule fois.
 | GET | `/api/tickets/{bookingId}` | billet d'une réservation |
 | GET | `/api/tickets/code/{code}` | retrouver par code |
 
-- Consomme `booking.confirmed.v1`.
+- Consomme `ticketflow.booking.confirmed`.
 - Table `tickets` : `bookingId` unique, `eventId`, `customerId`, `code`, `qrPayload`,
   `issuedAt`.
 - Le `qrPayload` est signé (HMAC avec un secret fourni par la config). Il contient
   `bookingId`, `eventId`, `ticketCode`, `issuedAt`, et la signature.
 - Un événement rejoué ne crée pas un second billet (unicité `bookingId`).
-- Publie `ticket.issued.v1`.
+- Publie `ticketflow.ticket.issued`.
 
 Étapes :
 1. Module + entité + repo.
@@ -197,7 +197,7 @@ But : valider un billet à l'entrée, sans dépendre de `ticket-service`.
 - Signature invalide → `400`. Billet inconnu → `404`. Déjà scanné → `409`.
 - Un même billet ne peut être validé qu'une fois, même en cas de double clic
   (clé d'idempotence ou contrainte unique sur `ticketCode`).
-- Publie `ticket.checked_in.v1` (utile pour le reporting).
+- Publie `ticketflow.ticket.checked-in` (utile pour le reporting).
 
 Étapes :
 1. Module + entité `Checkin` (code unique, `checkedInAt`).
@@ -243,7 +243,7 @@ Invoke-RestMethod -Method Post http://localhost:8087/api/checkins -ContentType a
 
 - Format du billet ou secret HMAC : toi (c'est ton contrat), préviens Yahia pour la config.
 - Kafka : Yahia l'ajoute ; en attendant, teste ton service avec un endpoint qui simule
-  l'événement `booking.confirmed`.
+  l'événement `ticketflow.booking.confirmed`.
 
 ## 10. Intégrer ton travail
 
@@ -259,7 +259,7 @@ git push --force-with-lease
 1. Ouvre une PR `feature/ticket-checkin` → **`develop`** (jamais vers `main`).
 2. Joins une « note d'intégration » à la PR : route gateway (`/api/tickets/**`,
    `/api/checkins/**`), clé de config du secret HMAC, topics consommés
-   (`booking.confirmed.v1`) et produits (`ticket.issued.v1`, `ticket.checked_in.v1`),
+   (`ticketflow.booking.confirmed`) et produits (`ticketflow.ticket.issued`, `ticketflow.ticket.checked-in`),
    bloc Compose, commande de démo.
 3. Yahia relit, ajoute les fichiers partagés (gateway, `ticketflow-config`, Compose),
    puis merge. Tu ne modifies jamais ces fichiers toi-même.

@@ -1,0 +1,26 @@
+# Propriétaire des fichiers partagés.
+# Remplacer les lignes commentées quand les pseudos GitHub des 4 autres sont connus,
+# puis activer « Require review from Code Owners » dans la protection de develop.
+
+/pom.xml                            @Yahia-profil
+/contracts/                         @Yahia-profil
+/infra/                             @Yahia-profil
+/.github/                           @Yahia-profil
+/services/api-gateway/              @Yahia-profil
+/services/config-server/            @Yahia-profil
+/services/discovery-server/         @Yahia-profil
+/services/customer-service/         @Yahia-profil
+/services/event-service/            @Yahia-profil
+/services/booking-service/          @Yahia-profil
+
+# Modules des autres (à compléter) :
+# /services/payment-service/        @<pseudo-yahia>
+# /services/audit-service/          @<pseudo-yahia>
+# /services/ticket-service/         @<pseudo-karim>
+# /services/checkin-service/        @<pseudo-karim>
+# /services/notification-service/   @<pseudo-saki>
+# /services/waitlist-service/       @<pseudo-saki>
+# /services/invoice-service/        @<pseudo-zoubaidi>
+# /services/reporting-service/      @<pseudo-zoubaidi>
+# /services/ai-assistant-service/   @<pseudo-meriem>
+# /services/pricing-service/        @<pseudo-meriem>

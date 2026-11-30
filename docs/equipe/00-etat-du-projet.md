@@ -34,13 +34,17 @@ Branches livrées (déjà poussées sur `origin`) :
 | `feature/step-08-resilience` | circuit breaker Resilience4J |
 | `main` | socle + cahier des charges, PR mergées |
 
+`develop` (branche d'intégration) est créée depuis `feature/step-08-resilience`
+(commit `ef83f26`) puis poussée sur `origin`. Elle contient le cahier des charges et
+`docs/equipe/`.
+
 Dernier état : `feature/step-08-resilience` @ `9a44be8`, `verify` complet vert,
-58 tests. Le cahier des charges est sur `main` uniquement :
-`git show main:docs/CAHIER_DES_CHARGES.md`.
+68 tests (58 TP + 10 modules). Le cahier des charges est désormais aussi sur `develop`.
 
-## 2. Ce qui n'existe pas encore
+## 2. Périmètre des 10 services
 
-Les 10 nouveaux microservices et le frontend. Aucun n'est encore dans le dépôt :
+Les 10 nouveaux microservices existent maintenant (squelette qui démarre, `verify` vert)
+mais ils ne contiennent pas encore de logique métier :
 
 | Personne | Service 1 | Service 2 |
 |---|---|---|
@@ -50,8 +54,11 @@ Les 10 nouveaux microservices et le frontend. Aucun n'est encore dans le dépôt
 | Zoubaidi Yazid | `invoice-service` (8088) | `reporting-service` (8091) |
 | Meriem El Bachir | `ai-assistant-service` (8093) | `pricing-service` (8090) |
 
-Frontend Angular : transverse, Saki lead, chacun ajoute les pages de ses services.
-Kafka : pas encore présent ; Yahia l'ajoute avec le squelette des 10 modules.
+Frontend Angular : transverse, Saki lead, chacun ajoute les pages de ses services (pas
+encore initialisé).
+Kafka : conventions et topics figés dans `docs/equipe/02-kafka-et-topics.md`, broker dans
+`infra/docker-compose.yml`, création des topics par `infra/kafka-init.sh`. Spring Kafka
+est déjà dans les 10 modules ; reste l'outbox côté `booking`.
 
 Deux manques fonctionnels à connaître (c'est le travail de l'étape suivante) :
 - `booking-service` **ne réserve pas encore** les places : il valide l'événement via
@@ -64,20 +71,17 @@ Deux manques fonctionnels à connaître (c'est le travail de l'étape suivante) 
 
 - `main` : versions stables (TP livrés).
 - `feature/step-*` : historique des TP, on n'y touche plus.
-- `develop` : **branche d'intégration du projet**, à créer par Yahia depuis
-  `feature/step-08-resilience`. Tout le monde part de là et ouvre des PR vers là.
-- Une branche par personne : `feature/<domaine>` (voir chaque fiche).
-
-Yahia, à la création de `develop` :
+- `develop` : **branche d'intégration du projet**, créée localement depuis
+  `feature/step-08-resilience` (commit `ef83f26`). Tout le monde part de là et ouvre des
+  PR vers là. Publication par Yahia (pas encore faite) :
 
 ```powershell
-git checkout feature/step-08-resilience
-git checkout -b develop
-git checkout main -- docs/CAHIER_DES_CHARGES.md
-git add docs/CAHIER_DES_CHARGES.md docs/equipe
-git commit -m "docs: add the specifications and the team onboarding guides"
 git push -u origin develop
 ```
+
+Les droits, la protection de branche et CODEOWNERS sont détaillés dans
+`docs/equipe/03-mise-en-place-github.md`.
+- Une branche par personne : `feature/<domaine>` (voir chaque fiche).
 
 ## 4. Récupérer le projet (jour 1)
 
@@ -134,6 +138,13 @@ $env:CONFIG_GIT_URI="https://github.com/Yahia-profil/ticketflow-config.git"
 .\mvnw.cmd -pl services/booking-service spring-boot:run
 ```
 
+Kafka (nécessaire dès qu'un service produit ou consomme) :
+
+```powershell
+docker compose -f infra/docker-compose.yml up -d kafka
+powershell -ExecutionPolicy Bypass -File infra/kafka-init.ps1
+```
+
 Vérifications :
 
 ```powershell
@@ -157,6 +168,7 @@ Compiler un module sans lancer le reste :
 - Config : localement `application-local.yml` ; la config définitive est ajoutée par
   Yahia dans `ticketflow-config`.
 - PR vers `develop`, rebase avant push, un commit = un service.
+- Topics : création/renommage uniquement via `infra/kafka-init.sh` (Yahia).
 - Un changement de contrat se fait **avant** le code, en ajout rétro-compatible.
 
 ## 7. Pièges connus
@@ -169,6 +181,7 @@ Compiler un module sans lancer le reste :
 | données disparues au redémarrage | H2 en mémoire | recréer les données de démo |
 | `404`/`503` avec un corps vide sur `booking` | choix assumé pour coller aux TP4/TP5 | utiliser `ProblemDetail` sur les nouveaux endpoints uniquement |
 | `Invoke-WebRequest` échoue | PowerShell 5.1 | ajouter `-UseBasicParsing` |
+| timeout Kafka / `Connection to node -1` | mauvaise adresse | `localhost:9092` sur la machine, `kafka:9092` dans Compose |
 
 ## 8. Checklist du premier jour
 
@@ -176,16 +189,19 @@ Compiler un module sans lancer le reste :
 - [ ] Dépôt cloné, branche `develop` récupérée, branche personnelle créée.
 - [ ] `config-server` lancé avec `CONFIG_GIT_URI`.
 - [ ] Eureka, event et booking lancés ; les endpoints répondent.
+- [ ] Docker Desktop démarré, Kafka lancé, topics créés (`infra/kafka-init.ps1`).
 - [ ] Un module compilé et testé avec `-pl services/<module> -am verify`.
 - [ ] Fiche personnelle lue en entier (`docs/equipe/<ton-nom>.md`).
 - [ ] Question ou blocage signalé à Yahia avant de coder au hasard.
 
 ## 9. Où lire quoi
 
-- `docs/CAHIER_DES_CHARGES.md` : le besoin complet (sur `main`).
+- `docs/CAHIER_DES_CHARGES.md` : le besoin complet (sur `develop`).
 - `docs/equipe/<ton-nom>.md` : ton périmètre, tes étapes, ta démo.
+- `docs/equipe/02-kafka-et-topics.md` : topics, partitions, clés, groupes.
+- `docs/equipe/03-mise-en-place-github.md` : collaborateurs, protection, CODEOWNERS.
 - `services/<module>/README.md` : rôle, endpoints, config, tests du service.
-- `contracts/` : les contrats d'API partagés (créés avec le squelette).
+- `contracts/README.md` : règles de contrat et enveloppe d'événement.
 
 ## 10. Cycle d'intégration d'une PR
 

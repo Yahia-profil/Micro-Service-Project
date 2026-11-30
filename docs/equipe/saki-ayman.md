@@ -50,7 +50,7 @@ frontend Angular (le reste de l'équipe ajoute ensuite les pages de son domaine)
 
 TRAVAIL DÉTAILLÉ :
 A. notification-service (port 8085), package com.ticketflow.notificationservice
-- Consomme booking.confirmed.v1, payment.declined.v1, booking.expired.v1, waitlist.offer.v1.
+- Consomme ticketflow.booking.confirmed, ticketflow.payment.failed, ticketflow.booking.expired, ticketflow.waitlist.offer.
 - Entité Notification : eventId unique (idempotence), recipient, channel, subject, body, sentAt.
 - Adaptateur log par défaut (notification.channel=log), interface NotificationSender.
 - GET /api/notifications?recipient=, GET /api/notifications/{id}. Aucun vrai envoi d'email.
@@ -58,9 +58,9 @@ B. waitlist-service (port 8089), package com.ticketflow.waitlistservice
 - POST /api/waitlist {eventId, customerId}, GET /api/waitlist?eventId=, DELETE /api/waitlist/{id}.
 - Entité WaitlistEntry : eventId, customerId, position, status
   WAITING|OFFERED|EXPIRED|CONVERTED. Un client ne s'inscrit pas deux fois au même événement.
-- Consomme event.sold_out.v1 (active la file) et seat.released.v1 (offre au premier de la file).
-  Publie waitlist.offer.v1. Une offre expire et la place passe au suivant.
-- Ne pas implémenter les producteurs event.sold_out.v1 / seat.released.v1 (c'est l'intégrateur).
+- Consomme ticketflow.event.sold-out (active la file) et ticketflow.seat.released (offre au premier de la file).
+  Publie ticketflow.waitlist.offer. Une offre expire et la place passe au suivant.
+- Ne pas implémenter les producteurs ticketflow.event.sold-out / ticketflow.seat.released (c'est l'intégrateur).
 C. Frontend Angular
 - Appels uniquement via http://localhost:8080 (gateway), jamais par un port de service.
 - Sprint 1 : shell + routing + client HTTP + une seule page catalogue + gestion des erreurs
@@ -163,8 +163,8 @@ But : envoyer une notification simulée pour chaque événement important.
 | GET | `/api/notifications?recipient=` | historique des notifications |
 | GET | `/api/notifications/{id}` | détail |
 
-- Consomme `booking.confirmed.v1`, `payment.declined.v1`, `booking.expired.v1`,
-  `waitlist.offer.v1`.
+- Consomme `ticketflow.booking.confirmed`, `ticketflow.payment.failed`, `ticketflow.booking.expired`,
+  `ticketflow.waitlist.offer`.
 - Table `notifications` : `eventId` (unique, idempotence), `recipient`, `channel`,
   `subject`, `body`, `sentAt`.
 - Adaptateur par défaut : `log` (`notification.channel=log`). Aucun vrai envoi d'email
@@ -189,12 +189,12 @@ But : quand un événement est complet, proposer une place dès qu'elle se libè
 | GET | `/api/waitlist?eventId=` | file d'attente |
 | DELETE | `/api/waitlist/{id}` | se retirer |
 
-- Consomme `event.sold_out.v1` (active la liste) et `seat.released.v1`
+- Consomme `ticketflow.event.sold-out` (active la liste) et `ticketflow.seat.released`
   (propose la place au premier de la file).
 - Table `waitlist_entries` : `eventId`, `customerId`, `position`, `status`
   (`WAITING | OFFERED | EXPIRED | CONVERTED`).
 - Une offre a une durée limitée ; si elle expire, on passe au suivant.
-- Publie `waitlist.offer.v1` (consommé par `notification`).
+- Publie `ticketflow.waitlist.offer` (consommé par `notification`).
 - Idempotence : un client ne peut pas s'inscrire deux fois au même événement.
 
 Étapes :
@@ -263,9 +263,9 @@ git push --force-with-lease
 
 1. Ouvre une PR `feature/notification-waitlist` → **`develop`** (jamais vers `main`).
 2. Joins une « note d'intégration » à la PR : routes gateway (`/api/notifications/**`,
-   `/api/waitlist/**`), ports 8085/8089, topics consommés (`booking.confirmed.v1`,
-   `payment.declined.v1`, `booking.expired.v1`, `event.sold_out.v1`, `seat.released.v1`),
-   topic produit (`waitlist.offer.v1`), bloc Compose, page Angular ajoutée, commande de démo.
+   `/api/waitlist/**`), ports 8085/8089, topics consommés (`ticketflow.booking.confirmed`,
+   `ticketflow.payment.failed`, `ticketflow.booking.expired`, `ticketflow.event.sold-out`, `ticketflow.seat.released`),
+   topic produit (`ticketflow.waitlist.offer`), bloc Compose, page Angular ajoutée, commande de démo.
 3. Yahia relit, ajoute les fichiers partagés (gateway, `ticketflow-config`, Compose, README
    racine), puis merge. Tu ne modifies jamais ces fichiers toi-même.
 4. Après le merge, repars de `develop` :

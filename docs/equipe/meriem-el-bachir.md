@@ -53,7 +53,7 @@ A. pricing-service (port 8090), package com.ticketflow.pricingservice
 - POST /api/pricing/promos, GET /api/pricing/promos, POST /api/pricing/quote
   {eventId, quantity, unitPrice, promoCode?} -> {unitPrice, discount, total, promoApplied}.
 - Entité PromoCode : code unique, percentage, validFrom, validTo, maxUses.
-- Code inconnu ou expiré -> promoApplied=false, sans erreur. Publie promo.redeemed.v1.
+- Code inconnu ou expiré -> promoApplied=false, sans erreur. Publie ticketflow.promo.redeemed.
 - Appelé par booking uniquement si promoCode est fourni ; si pricing est indisponible,
   booking continue sans remise. Seul l'intégrateur modifie booking.
 B. ai-assistant-service (port 8093), package com.ticketflow.aiassistantservice
@@ -172,7 +172,7 @@ seulement si la requête de réservation contient un `promoCode`.
 - Table `promo_codes` : code unique, pourcentage, date de début/fin, usages max.
 - Quote : applique la remise si le code est valide, sinon `promoApplied=false` sans erreur.
 - Endpoint de création protégé par un simple en-tête admin pour le MVP.
-- Publie `promo.redeemed.v1` quand une remise est appliquée.
+- Publie `ticketflow.promo.redeemed` quand une remise est appliquée.
 - Si `pricing` est indisponible, `booking` continue **sans remise** (fallback).
 
 Étapes :
@@ -265,7 +265,7 @@ git push --force-with-lease
 1. Ouvre une PR `feature/ai-pricing` → **`develop`** (jamais vers `main`).
 2. Joins une « note d'intégration » à la PR : routes gateway (`/api/pricing/**`,
    `/api/assistant/**`), ports 8090/8093, `assistant.enabled=false` par défaut, topic produit
-   (`promo.redeemed.v1`), variable d'environnement du jeton Telegram (jamais dans Git),
+   (`ticketflow.promo.redeemed`), variable d'environnement du jeton Telegram (jamais dans Git),
    bloc Compose, ADR ajoutées, commande de démo.
 3. Yahia relit, ajoute les fichiers partagés (gateway, `ticketflow-config`, Compose, README
    racine), puis merge. Tu ne modifies jamais ces fichiers toi-même.
