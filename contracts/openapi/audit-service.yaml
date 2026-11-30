@@ -1,9 +1,48 @@
 openapi: 3.0.3
 info:
-  title: TicketFlow - audit-service
+  title: TicketFlow Audit API
   version: 0.1.0
-  description: >-
-    Initial contract. Endpoints are added here before they are implemented.
 servers:
   - url: http://localhost:8092
-paths: {}
+paths:
+  /api/audit:
+    get:
+      summary: Search domain event traces, newest first
+      parameters:
+        - name: entityType
+          in: query
+          description: Domain segment of the Kafka topic, such as booking or payment.
+          schema: {type: string}
+        - name: entityId
+          in: query
+          description: Entity identifier from the payload, or the Kafka message key.
+          schema: {type: string}
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 200, default: 50}
+      responses:
+        '200':
+          description: Matching traces
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/AuditEntry'}
+        '400':
+          description: Invalid limit
+          content:
+            application/problem+json:
+              schema: {type: object}
+components:
+  schemas:
+    AuditEntry:
+      type: object
+      required: [eventId, type, entityType, entityId, eventVersion, payload, occurredAt]
+      properties:
+        eventId: {type: string, format: uuid}
+        type: {type: string}
+        entityType: {type: string}
+        entityId: {type: string}
+        eventVersion: {type: integer, minimum: 1}
+        payload: {type: object, additionalProperties: true}
+        occurredAt: {type: string, format: date-time}
