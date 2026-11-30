@@ -43,5 +43,11 @@ en attente. Le mode `local` se sélectionne explicitement pour retrouver la simu
 
 Le résultat Feign pilote l’état de réservation. Les événements de paiement servent aux
 traitements en aval. Kafka peut livrer plusieurs fois le même UUID, que l’audit déduplique.
-Les bases H2 sont en mémoire. La retenue et la restitution de capacité dans le catalogue
-restent à raccorder pour démontrer l’absence de survente en bout en bout.
+Les bases H2 sont en mémoire. Booking retient les places dans le catalogue avec un
+identifiant propre à la retenue. Le refus, l’annulation et l’expiration déclenchent une
+restitution rejouable. Le catalogue récupère également les retenues orphelines à échéance.
+
+Pour vérifier le scénario de la dernière place depuis PowerShell, lancer
+`./infra/verify-payment-audit.ps1` une fois les services enregistrés dans Eureka.
+Pour inclure l’expiration, démarrer Compose avec `BOOKING_HOLD_DURATION=PT20S` et
+`BOOKING_SWEEP_INTERVAL=1000`, puis passer `-ExpirySeconds 40` au script.

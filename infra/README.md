@@ -29,6 +29,9 @@ les huit modules d'équipe en préparation. Le profil `full` ajoute aussi le pai
 et l'audit. Le conteneur `kafka-init` crée les topics après le contrôle de santé du broker.
 Le [scénario de démonstration](../docs/demo-payment-audit.md) active le paiement distant,
 les événements de réservation et les routes locales de démonstration du gateway.
+Compose utilise le profil natif de Config Server et les fichiers de `infra/config`.
+Pour utiliser le dépôt de configuration Git, définir `CONFIG_SERVER_PROFILE=git`
+et, si nécessaire, `CONFIG_GIT_URI` avant de démarrer les conteneurs.
 
 ## Adresses et listeners
 

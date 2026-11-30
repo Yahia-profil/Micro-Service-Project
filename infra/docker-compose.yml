@@ -1,7 +1,7 @@
 x-kafka-service: &kafka-service
   depends_on:
     config-server:
-      condition: service_started
+      condition: service_healthy
     discovery-server:
       condition: service_started
     kafka-init:
@@ -59,7 +59,16 @@ services:
     ports:
       - "8888:8888"
     environment:
+      SPRING_PROFILES_ACTIVE: ${CONFIG_SERVER_PROFILE:-native}
+      SPRING_CLOUD_CONFIG_SERVER_NATIVE_SEARCH_LOCATIONS: file:/config-local/
       CONFIG_GIT_URI: ${CONFIG_GIT_URI:-https://github.com/Yahia-profil/ticketflow-config.git}
+    volumes:
+      - ./config:/config-local:ro
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8888"]
+      interval: 3s
+      timeout: 2s
+      retries: 30
 
   discovery-server:
     build:
@@ -80,8 +89,10 @@ services:
       SPRING_CONFIG_IMPORT: "configserver:http://config-server:8888"
       EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://discovery-server:8761/eureka/
     depends_on:
-      - config-server
-      - discovery-server
+      config-server:
+        condition: service_healthy
+      discovery-server:
+        condition: service_started
 
   event-service:
     build:
@@ -89,13 +100,15 @@ services:
       dockerfile: services/event-service/Dockerfile
     container_name: event-service
     ports:
-      - "8082:8082"
+      - "127.0.0.1:8082:8082"
     environment:
       SPRING_CONFIG_IMPORT: "configserver:http://config-server:8888"
       EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://discovery-server:8761/eureka/
     depends_on:
-      - config-server
-      - discovery-server
+      config-server:
+        condition: service_healthy
+      discovery-server:
+        condition: service_started
 
   booking-service:
     build:
@@ -109,12 +122,18 @@ services:
       EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://discovery-server:8761/eureka/
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       PAYMENT_MODE: ${PAYMENT_MODE:-local}
+      TICKETFLOW_BOOKING_HOLD_DURATION: ${BOOKING_HOLD_DURATION:-PT15M}
+      TICKETFLOW_BOOKING_SWEEP_INTERVAL: ${BOOKING_SWEEP_INTERVAL:-60000}
       TICKETFLOW_BOOKING_PUBLISHER_ENABLED: ${BOOKING_EVENTS_ENABLED:-false}
     depends_on:
-      - config-server
-      - discovery-server
-      - event-service
-      - kafka-init
+      config-server:
+        condition: service_healthy
+      discovery-server:
+        condition: service_started
+      event-service:
+        condition: service_started
+      kafka-init:
+        condition: service_completed_successfully
 
   api-gateway:
     build:
@@ -128,11 +147,16 @@ services:
       EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://discovery-server:8761/eureka/
       TICKETFLOW_GATEWAY_DEMO_ROUTES_ENABLED: ${GATEWAY_DEMO_ROUTES_ENABLED:-false}
     depends_on:
-      - config-server
-      - discovery-server
-      - customer-service
-      - event-service
-      - booking-service
+      config-server:
+        condition: service_healthy
+      discovery-server:
+        condition: service_started
+      customer-service:
+        condition: service_started
+      event-service:
+        condition: service_started
+      booking-service:
+        condition: service_started
 
   payment-service:
     profiles: [full]
