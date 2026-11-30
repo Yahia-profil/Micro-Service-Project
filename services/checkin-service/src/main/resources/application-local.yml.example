@@ -1,0 +1,5 @@
+# Copy to application-local.yml (git-ignored) and run with --spring.profiles.active=local.
+ticketflow:
+  ticket:
+    # Must be EXACTLY the value used by ticket-service, otherwise every ticket is rejected.
+    hmac-secret: change-me-to-a-random-string-of-32-chars-or-more
