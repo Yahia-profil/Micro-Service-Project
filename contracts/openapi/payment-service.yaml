@@ -66,6 +66,29 @@ paths:
               schema: {$ref: '#/components/schemas/Payment'}
         '404':
           $ref: '#/components/responses/Problem'
+  /internal/payments/close-attempt:
+    put:
+      summary: Close an unused payment key or recover its existing result
+      description: >-
+        Internal booking-service operation. Uses the same idempotency key as the
+        payment command. If no payment exists, it prevents any later payment under
+        that key and returns UNAVAILABLE without publishing an event.
+        The forceOutcome field is ignored.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/PaymentRequest'}
+      responses:
+        '200':
+          description: Existing payment result or closed attempt
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Payment'}
+        '400':
+          $ref: '#/components/responses/Problem'
+        '409':
+          $ref: '#/components/responses/Problem'
 components:
   responses:
     Problem:

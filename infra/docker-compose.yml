@@ -99,9 +99,13 @@ services:
       context: ..
       dockerfile: services/event-service/Dockerfile
     container_name: event-service
+    volumes:
+      - event-data:/data
     ports:
       - "127.0.0.1:8082:8082"
     environment:
+      SPRING_DATASOURCE_URL: jdbc:h2:file:/data/ticketflow
+      SPRING_JPA_HIBERNATE_DDL_AUTO: update
       CONFIG_SERVER_URL: http://config-server:8888
       EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://discovery-server:8761/eureka/
     depends_on:
@@ -115,9 +119,13 @@ services:
       context: ..
       dockerfile: services/booking-service/Dockerfile
     container_name: booking-service
+    volumes:
+      - booking-data:/data
     ports:
       - "8083:8083"
     environment:
+      SPRING_DATASOURCE_URL: jdbc:h2:file:/data/ticketflow
+      SPRING_JPA_HIBERNATE_DDL_AUTO: update
       CONFIG_SERVER_URL: http://config-server:8888
       EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://discovery-server:8761/eureka/
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
@@ -164,9 +172,13 @@ services:
     build:
       context: ..
       dockerfile: services/payment-service/Dockerfile
+    volumes:
+      - payment-data:/data
     environment:
       <<: *kafka-service-env
       SERVER_PORT: 8084
+      SPRING_DATASOURCE_URL: jdbc:h2:file:/data/ticketflow
+      SPRING_JPA_HIBERNATE_DDL_AUTO: update
     ports:
       - "127.0.0.1:8084:8084"
 
@@ -176,9 +188,13 @@ services:
     build:
       context: ..
       dockerfile: services/audit-service/Dockerfile
+    volumes:
+      - audit-data:/data
     environment:
       <<: *kafka-service-env
       SERVER_PORT: 8092
+      SPRING_DATASOURCE_URL: jdbc:h2:file:/data/ticketflow
+      SPRING_JPA_HIBERNATE_DDL_AUTO: update
     ports:
       - "127.0.0.1:8092:8092"
 
@@ -264,3 +280,7 @@ services:
 
 volumes:
   kafka-data:
+  event-data:
+  booking-data:
+  payment-data:
+  audit-data:

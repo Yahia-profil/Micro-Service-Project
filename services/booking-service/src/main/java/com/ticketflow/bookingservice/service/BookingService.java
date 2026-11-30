@@ -20,6 +20,7 @@ import java.time.Duration;
 import java.util.Objects;
 import java.util.Optional;
 import java.time.Instant;
+import java.math.BigDecimal;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Locale;
@@ -27,6 +28,8 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Value;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.cloud.client.circuitbreaker.NoFallbackAvailableException;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -40,6 +43,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 @Transactional
 public class BookingService {
+    private static final Logger LOG = LoggerFactory.getLogger(BookingService.class);
 
     private static final Map<BookingStatus, Set<BookingStatus>> ALLOWED = Map.of(
             BookingStatus.PENDING_PAYMENT, EnumSet.of(
@@ -93,6 +97,10 @@ public class BookingService {
         EventResponse event = eventClient.getById(request.eventId());
         if (request.unitPrice().compareTo(event.ticketPrice()) != 0) {
             throw new InvalidBookingStateException("The submitted price differs from the catalogue price");
+        }
+        if (request.unitPrice().multiply(BigDecimal.valueOf(request.quantity()))
+                .compareTo(new BigDecimal("9999999999.99")) > 0) {
+            throw new InvalidBookingStateException("The booking total exceeds the supported amount");
         }
         Instant now = Instant.now();
         Booking booking = bookings.save(new Booking(
@@ -167,18 +175,27 @@ public class BookingService {
                 && !now.isBefore(booking.getExpiresAt())) {
             throw new InvalidBookingStateException("Booking " + id + " has expired");
         }
+        if (booking.getTotalAmount().signum() <= 0) {
+            throw new InvalidBookingStateException("This legacy booking has no payable amount");
+        }
         if (booking.getSeatHoldId() != null && outcome != PaymentOutcome.UNAVAILABLE) {
             // Prevent the catalogue sweep from returning the seats while payment is in flight.
             eventClient.pinHold(booking.getEventId(), booking.getSeatHoldId());
         }
         if (paymentMode.equals("remote")) {
-            String key = "booking-" + id + "-" + booking.getIdempotencyKey()
-                    + (outcome == PaymentOutcome.UNAVAILABLE ? "-unavailable" : "");
-            PaymentClient.Command command = new PaymentClient.Command(id, booking.getCustomerId(),
-                    booking.getTotalAmount(), key, outcome);
-            outcome = requestRemotePayment(command);
+            outcome = requestRemotePayment(paymentCommand(id, booking, outcome));
             now = Instant.now();
         }
+        return applyPaymentOutcome(booking, outcome, now);
+    }
+
+    private PaymentClient.Command paymentCommand(Long id, Booking booking, PaymentOutcome outcome) {
+        String key = "booking-" + id + "-" + booking.getIdempotencyKey()
+                + (outcome == PaymentOutcome.UNAVAILABLE ? "-unavailable" : "");
+        return new PaymentClient.Command(id, booking.getCustomerId(), booking.getTotalAmount(), key, outcome);
+    }
+
+    private Booking applyPaymentOutcome(Booking booking, PaymentOutcome outcome, Instant now) {
         switch (outcome) {
             case APPROVED -> {
                 transition(booking, BookingStatus.CONFIRMED, "Payment approved", now);
@@ -211,6 +228,9 @@ public class BookingService {
 
     public Booking cancel(Long id, String reason) {
         Booking booking = mutableBooking(id);
+        if (booking.isPending()) {
+            reconcilePayment(id, booking, Instant.now());
+        }
         Instant now = Instant.now();
         transition(booking, BookingStatus.CANCELLED, reason, now);
         booking.cancel(reason, now);
@@ -226,11 +246,31 @@ public class BookingService {
             throw new InvalidBookingStateException(
                     "Booking " + id + " is still held until " + booking.getExpiresAt());
         }
-        Instant now = Instant.now();
+        return expireOrReconcile(id, booking, Instant.now());
+    }
+
+    private Booking expireOrReconcile(Long id, Booking booking, Instant now) {
+        if (reconcilePayment(id, booking, now)) {
+            return booking;
+        }
         transition(booking, BookingStatus.EXPIRED, "Payment hold elapsed", now);
         booking.expire(now);
         booking.requestSeatRelease();
         return bookings.save(booking);
+    }
+
+    private boolean reconcilePayment(Long id, Booking booking, Instant now) {
+        if (!paymentMode.equals("remote") || booking.getTotalAmount().signum() == 0) {
+            return false;
+        }
+        // Taking the same unique key prevents a delayed command from creating a payment after release.
+        PaymentOutcome outcome = Objects.requireNonNull(
+                paymentClient.closeAttempt(paymentCommand(id, booking, null)).status());
+        if (outcome == PaymentOutcome.UNAVAILABLE) {
+            return false;
+        }
+        applyPaymentOutcome(booking, outcome, now);
+        return true;
     }
 
     /** Sweeps every overdue hold; called on a fixed delay so demo data stays consistent. */
@@ -244,11 +284,13 @@ public class BookingService {
             if (!booking.isPending()) {
                 continue;
             }
-            transition(booking, BookingStatus.EXPIRED, "Payment hold elapsed", now);
-            booking.expire(now);
-            booking.requestSeatRelease();
-            bookings.save(booking);
-            expired++;
+            try {
+                if (expireOrReconcile(id, booking, now).getStatus() == BookingStatus.EXPIRED) {
+                    expired++;
+                }
+            } catch (FeignException | NoFallbackAvailableException exception) {
+                LOG.warn("Payment reconciliation remains pending for booking {}", id);
+            }
         }
         return expired;
     }

@@ -20,7 +20,13 @@ APPROVED publishes `ticketflow.payment.succeeded`. DECLINED and UNAVAILABLE publ
 `ticketflow.payment.failed`, with the specific outcome in `payload.status`.
 The payment row stores its event until the broker acknowledges it. Retries preserve
 the UUID and use bookingId as the key. HTTP replays add no event.
-H2 is in memory. Restarting the service discards payments and pending events.
+Standalone H2 is in memory by default. Compose keeps payments and pending events
+in its named volume across restarts.
+
+The internal `PUT /internal/payments/close-attempt` accepts the payment identity
+and amount without a forced outcome. It returns the existing status, or records
+a closed attempt and returns UNAVAILABLE. A delayed payment command with that
+key then conflicts. Closing an unused attempt emits no Kafka event.
 
 ## Run
 Start Config Server, Eureka and Kafka first, then:

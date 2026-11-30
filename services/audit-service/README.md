@@ -17,7 +17,8 @@ Consumes versioned domain events on `ticketflow.*` with group `audit-service`.
 The compacted booking status snapshot and Kafka tombstones are skipped.
 The database enforces uniqueness of `eventId`. After two retries, unprocessable
 messages are logged by topic, partition and offset for manual replay.
-Kafka offsets outlive the in-memory audit table if the service restarts.
+Standalone H2 is in memory by default. Compose persists audit rows across restarts
+so the deduplication state survives alongside the Kafka offsets.
 
 ## Run
 Start Config Server, Eureka and Kafka first, then:

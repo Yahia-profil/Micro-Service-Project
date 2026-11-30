@@ -53,6 +53,30 @@ class RemoteBookingPaymentTest {
     }
 
     @Test
+    void expiryRecoversACommittedPaymentWhoseResponseWasLost() {
+        Booking booking = booking(Instant.now().minusSeconds(1));
+        var command = new PaymentClient.Command(7L, 2L, new BigDecimal("45.00"),
+                "booking-7-hold-key", null);
+        when(payments.closeAttempt(command)).thenReturn(new PaymentClient.Result(PaymentOutcome.APPROVED));
+        when(bookings.save(booking)).thenReturn(booking);
+
+        assertThat(service.expire(7L).getStatus()).isEqualTo(BookingStatus.CONFIRMED);
+        verify(payments).closeAttempt(command);
+        verify(payments, never()).create(any());
+    }
+
+    @Test
+    void expiryLeavesTheBookingPendingIfThePaymentStatusIsUnknown() {
+        Booking booking = booking(Instant.now().minusSeconds(1));
+        when(payments.closeAttempt(any()))
+                .thenThrow(new NoFallbackAvailableException("Payment circuit failed", null));
+
+        assertThatThrownBy(() -> service.expire(7L)).isInstanceOf(NoFallbackAvailableException.class);
+        assertThat(booking.getStatus()).isEqualTo(BookingStatus.PENDING_PAYMENT);
+        verifyNoInteractions(transitions);
+    }
+
+    @Test
     void expiredHoldDoesNotCallPaymentProvider() {
         booking(Instant.now().minusSeconds(1));
         assertThatThrownBy(() -> service.pay(7L, new PaymentRequest("APPROVED")))

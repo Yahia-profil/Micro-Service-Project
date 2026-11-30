@@ -13,7 +13,6 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
 @RestController
-@RequestMapping("/api/payments")
 class PaymentController {
     record Request(@NotNull @Positive Long bookingId, @NotNull @Positive Long customerId,
                    @NotNull @Positive @Digits(integer = 14, fraction = 2) BigDecimal amount,
@@ -33,7 +32,7 @@ class PaymentController {
         this.payments = payments;
     }
 
-    @PostMapping
+    @PostMapping("/api/payments")
     ResponseEntity<Response> create(@Valid @RequestBody Request request) {
         Payment.Outcome outcome = request.forceOutcome() == null
                 ? Payment.Outcome.APPROVED : request.forceOutcome();
@@ -55,21 +54,48 @@ class PaymentController {
     }
 
     private ResponseEntity<Response> replay(Payment existing, Request request, Payment.Outcome outcome) {
-        if (!existing.bookingId.equals(request.bookingId()) || !existing.customerId.equals(request.customerId())
-                || existing.amount.compareTo(request.amount()) != 0 || existing.status != outcome) {
+        verifyIdentity(existing, request);
+        if (existing.closedWithoutPayment || existing.status != outcome) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Idempotency key already used with a different payment");
         }
         return ResponseEntity.ok(Response.from(existing));
     }
 
-    @GetMapping("/{id}")
+    @PutMapping("/internal/payments/close-attempt")
+    Response closeAttempt(@Valid @RequestBody Request request) {
+        Payment existing = payments.findByIdempotencyKey(request.idempotencyKey()).orElse(null);
+        if (existing == null) {
+            Payment closed = new Payment(request.bookingId(), request.customerId(), request.amount(),
+                    request.idempotencyKey(), Payment.Outcome.UNAVAILABLE);
+            closed.closedWithoutPayment = true;
+            closed.published = true;
+            try {
+                existing = payments.saveAndFlush(closed);
+            } catch (DataIntegrityViolationException exception) {
+                existing = payments.findByIdempotencyKey(request.idempotencyKey())
+                        .orElseThrow(() -> exception);
+            }
+        }
+        verifyIdentity(existing, request);
+        return Response.from(existing);
+    }
+
+    private void verifyIdentity(Payment existing, Request request) {
+        if (!existing.bookingId.equals(request.bookingId()) || !existing.customerId.equals(request.customerId())
+                || existing.amount.compareTo(request.amount()) != 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Idempotency key belongs to another payment");
+        }
+    }
+
+    @GetMapping("/api/payments/{id}")
     Response get(@PathVariable Long id) {
-        return payments.findById(id).map(Response::from)
+        return payments.findById(id).filter(payment -> !payment.closedWithoutPayment).map(Response::from)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Payment not found"));
     }
 
-    @GetMapping
+    @GetMapping("/api/payments")
     List<Response> list(@RequestParam @Positive Long bookingId) {
-        return payments.findByBookingIdOrderByIdDesc(bookingId).stream().map(Response::from).toList();
+        return payments.findByBookingIdAndClosedWithoutPaymentFalseOrderByIdDesc(bookingId)
+                .stream().map(Response::from).toList();
     }
 }

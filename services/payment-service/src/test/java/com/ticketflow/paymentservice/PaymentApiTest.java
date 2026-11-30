@@ -40,6 +40,28 @@ class PaymentApiTest {
     }
 
     @Test
+    void closingAnAttemptReturnsTheResultOrBlocksACommandThatArrivesLate() throws Exception {
+        String paidKey = UUID.randomUUID().toString();
+        submit(paidKey, "100", "APPROVED").andExpect(status().isCreated());
+        close(paidKey).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("APPROVED"));
+
+        String closedKey = UUID.randomUUID().toString();
+        close(closedKey).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("UNAVAILABLE"));
+        close(closedKey).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("UNAVAILABLE"));
+        submit(closedKey, "100", "APPROVED").andExpect(status().isConflict());
+        Payment closed = payments.findByIdempotencyKey(closedKey).orElseThrow();
+        assertThat(closed.published).isTrue();
+        mvc.perform(get("/api/payments/{id}", closed.id)).andExpect(status().isNotFound());
+    }
+
+    private ResultActions close(String key) throws Exception {
+        return mvc.perform(put("/internal/payments/close-attempt").contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"bookingId":12,"customerId":99,"amount":100,"idempotencyKey":"%s"}
+                        """.formatted(key)));
+    }
+
+    @Test
     void validatesInputAndMissingPayments() throws Exception {
         submit("invalid-amount", "0", "APPROVED").andExpect(status().isBadRequest());
         submit("invalid-outcome", "100", "UNKNOWN").andExpect(status().isBadRequest());

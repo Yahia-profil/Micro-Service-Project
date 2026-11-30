@@ -28,6 +28,7 @@ class Payment {
     @Column(nullable = false)
     Instant createdAt;
     boolean published;
+    boolean closedWithoutPayment;
 
     protected Payment() {}
 
