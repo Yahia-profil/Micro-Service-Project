@@ -3,20 +3,20 @@
 Objectif : que chaque personne parte du **même `develop`**, avec les mêmes droits et les
 mêmes règles, sans jamais pousser directement sur `main` ou `develop`.
 
-Ce document décrit les actions du propriétaire du dépôt (Yahia). Rien n'est poussé tant
-que la revue locale n'est pas terminée.
+Ce document décrit les actions du propriétaire du dépôt (Yahia). `develop` et le squelette
+des 10 modules sont poussés ; il reste les collaborateurs et la protection de branche.
 
-## 1. Pousser `develop`
+## 1. `develop` (fait)
 
-Depuis le dépôt local, une fois les fichiers relus et testés :
+La branche est publiée et suit `origin/develop`. Pour un futur nouveau clone :
 
 ```powershell
 git checkout develop
-git status                 # arbre propre attendu
-git push -u origin develop
+git pull
 ```
 
-Vérifier sur GitHub : `develop` existe et contient `docs/equipe/` + `infra/`.
+Vérifier sur GitHub : `develop` existe et contient `docs/equipe/`, `infra/`,
+`contracts/` et les 10 modules.
 
 ## 2. Ajouter les collaborateurs
 
