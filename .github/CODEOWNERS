@@ -14,8 +14,8 @@
 /services/booking-service/          @Yahia-profil
 
 # Modules des autres (à compléter) :
-# /services/payment-service/        @<pseudo-yahia>
-# /services/audit-service/          @<pseudo-yahia>
+/services/payment-service/          @Yahia-profil
+/services/audit-service/            @Yahia-profil
 # /services/ticket-service/         @<pseudo-karim>
 # /services/checkin-service/        @<pseudo-karim>
 # /services/notification-service/   @<pseudo-saki>

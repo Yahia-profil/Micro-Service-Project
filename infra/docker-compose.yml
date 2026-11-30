@@ -1,3 +1,16 @@
+x-kafka-service: &kafka-service
+  depends_on:
+    config-server:
+      condition: service_started
+    discovery-server:
+      condition: service_started
+    kafka-init:
+      condition: service_completed_successfully
+  environment: &kafka-service-env
+    SPRING_CONFIG_IMPORT: "configserver:http://config-server:8888"
+    EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://discovery-server:8761/eureka/
+    KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+
 services:
   kafka:
     image: apache/kafka:4.0.0
@@ -28,6 +41,15 @@ services:
       timeout: 10s
       retries: 6
       start_period: 30s
+
+  kafka-init:
+    image: apache/kafka:4.0.0
+    entrypoint: ["/bin/sh", "-ec", "tr -d '\\r' < /opt/ticketflow/kafka-init.sh | /bin/sh"]
+    volumes:
+      - ./kafka-init.sh:/opt/ticketflow/kafka-init.sh:ro
+    depends_on:
+      kafka:
+        condition: service_healthy
 
   config-server:
     build:
@@ -85,10 +107,14 @@ services:
     environment:
       SPRING_CONFIG_IMPORT: "configserver:http://config-server:8888"
       EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://discovery-server:8761/eureka/
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      PAYMENT_MODE: ${PAYMENT_MODE:-local}
+      TICKETFLOW_BOOKING_PUBLISHER_ENABLED: ${BOOKING_EVENTS_ENABLED:-false}
     depends_on:
       - config-server
       - discovery-server
       - event-service
+      - kafka-init
 
   api-gateway:
     build:
@@ -96,16 +122,121 @@ services:
       dockerfile: services/api-gateway/Dockerfile
     container_name: api-gateway
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     environment:
       SPRING_CONFIG_IMPORT: "configserver:http://config-server:8888"
       EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://discovery-server:8761/eureka/
+      TICKETFLOW_GATEWAY_DEMO_ROUTES_ENABLED: ${GATEWAY_DEMO_ROUTES_ENABLED:-false}
     depends_on:
       - config-server
       - discovery-server
       - customer-service
       - event-service
       - booking-service
+
+  payment-service:
+    profiles: [full]
+    <<: *kafka-service
+    build:
+      context: ..
+      dockerfile: services/payment-service/Dockerfile
+    environment:
+      <<: *kafka-service-env
+      SERVER_PORT: 8084
+    ports:
+      - "127.0.0.1:8084:8084"
+
+  audit-service:
+    profiles: [full]
+    <<: *kafka-service
+    build:
+      context: ..
+      dockerfile: services/audit-service/Dockerfile
+    environment:
+      <<: *kafka-service-env
+      SERVER_PORT: 8092
+    ports:
+      - "127.0.0.1:8092:8092"
+
+  notification-service:
+    profiles: [full, stubs]
+    <<: *kafka-service
+    build:
+      context: ..
+      dockerfile: services/notification-service/Dockerfile
+    environment:
+      <<: *kafka-service-env
+      SERVER_PORT: 8085
+
+  ticket-service:
+    profiles: [full, stubs]
+    <<: *kafka-service
+    build:
+      context: ..
+      dockerfile: services/ticket-service/Dockerfile
+    environment:
+      <<: *kafka-service-env
+      SERVER_PORT: 8086
+
+  checkin-service:
+    profiles: [full, stubs]
+    <<: *kafka-service
+    build:
+      context: ..
+      dockerfile: services/checkin-service/Dockerfile
+    environment:
+      <<: *kafka-service-env
+      SERVER_PORT: 8087
+
+  invoice-service:
+    profiles: [full, stubs]
+    <<: *kafka-service
+    build:
+      context: ..
+      dockerfile: services/invoice-service/Dockerfile
+    environment:
+      <<: *kafka-service-env
+      SERVER_PORT: 8088
+
+  waitlist-service:
+    profiles: [full, stubs]
+    <<: *kafka-service
+    build:
+      context: ..
+      dockerfile: services/waitlist-service/Dockerfile
+    environment:
+      <<: *kafka-service-env
+      SERVER_PORT: 8089
+
+  pricing-service:
+    profiles: [full, stubs]
+    <<: *kafka-service
+    build:
+      context: ..
+      dockerfile: services/pricing-service/Dockerfile
+    environment:
+      <<: *kafka-service-env
+      SERVER_PORT: 8090
+
+  reporting-service:
+    profiles: [full, stubs]
+    <<: *kafka-service
+    build:
+      context: ..
+      dockerfile: services/reporting-service/Dockerfile
+    environment:
+      <<: *kafka-service-env
+      SERVER_PORT: 8091
+
+  ai-assistant-service:
+    profiles: [full, stubs]
+    <<: *kafka-service
+    build:
+      context: ..
+      dockerfile: services/ai-assistant-service/Dockerfile
+    environment:
+      <<: *kafka-service-env
+      SERVER_PORT: 8093
 
 volumes:
   kafka-data:

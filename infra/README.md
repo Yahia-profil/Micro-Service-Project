@@ -24,6 +24,12 @@ docker compose -f infra/docker-compose.yml up -d --build
 Les services compilés dans Compose utilisent `kafka:9092`. Un service lancé sur la
 machine (IntelliJ, `spring-boot:run`) utilise `localhost:9092`.
 
+Le profil `core` correspond au socle démarré par défaut. Le profil `stubs` ajoute
+les huit modules d'équipe en préparation. Le profil `full` ajoute aussi le paiement
+et l'audit. Le conteneur `kafka-init` crée les topics après le contrôle de santé du broker.
+Le [scénario de démonstration](../docs/demo-payment-audit.md) active le paiement distant,
+les événements de réservation et les routes locales de démonstration du gateway.
+
 ## Adresses et listeners
 
 Deux listeners sont déclarés, car un listener unique ne peut pas annoncer à la fois
