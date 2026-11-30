@@ -1,0 +1,9 @@
+openapi: 3.0.3
+info:
+  title: TicketFlow - notification-service
+  version: 0.1.0
+  description: >-
+    Initial contract. Endpoints are added here before they are implemented.
+servers:
+  - url: http://localhost:8085
+paths: {}

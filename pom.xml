@@ -30,6 +30,16 @@
         <module>services/api-gateway</module>
         <module>services/discovery-server</module>
         <module>services/config-server</module>
+        <module>services/payment-service</module>
+        <module>services/audit-service</module>
+        <module>services/notification-service</module>
+        <module>services/ticket-service</module>
+        <module>services/checkin-service</module>
+        <module>services/invoice-service</module>
+        <module>services/waitlist-service</module>
+        <module>services/pricing-service</module>
+        <module>services/reporting-service</module>
+        <module>services/ai-assistant-service</module>
     </modules>
 
     <dependencyManagement>
