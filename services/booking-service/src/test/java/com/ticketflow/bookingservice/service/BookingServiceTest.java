@@ -115,7 +115,6 @@ class BookingServiceTest {
     @Test
     void replayingTheSamePayloadReturnsTheOriginalBooking() {
         Booking original = savedBooking("k1");
-        when(eventClient.getById(7L)).thenReturn(event());
         when(bookings.findByIdempotencyKey("k1")).thenReturn(Optional.of(original));
 
         BookingService.CreateResult result = service.create(request("k1"));
@@ -128,7 +127,7 @@ class BookingServiceTest {
 
     @Test
     void replayingADifferentPayloadIsAConflict() {
-        when(eventClient.getById(999L)).thenReturn(event());
+
         when(bookings.findByIdempotencyKey("k1")).thenReturn(Optional.of(savedBooking("k1")));
 
         assertThatThrownBy(() -> service.create(new BookingRequest(
@@ -141,7 +140,7 @@ class BookingServiceTest {
     @Test
     void anApprovedPaymentConfirmsTheBooking() {
         Booking booking = savedBooking("k1");
-        when(bookings.findById(1L)).thenReturn(Optional.of(booking));
+        when(bookings.findLockedById(1L)).thenReturn(Optional.of(booking));
         when(bookings.save(any(Booking.class))).thenAnswer(inv -> inv.getArgument(0));
 
         Booking paid = service.pay(1L, new PaymentRequest("approved"));
@@ -154,7 +153,7 @@ class BookingServiceTest {
     @Test
     void aDeclinedPaymentFailsTheBooking() {
         Booking booking = savedBooking("k1");
-        when(bookings.findById(1L)).thenReturn(Optional.of(booking));
+        when(bookings.findLockedById(1L)).thenReturn(Optional.of(booking));
         when(bookings.save(any(Booking.class))).thenAnswer(inv -> inv.getArgument(0));
 
         Booking failed = service.pay(1L, new PaymentRequest("DECLINED"));
@@ -166,7 +165,7 @@ class BookingServiceTest {
     @Test
     void anUnavailableProviderLeavesTheHoldRetryable() {
         Booking booking = savedBooking("k1");
-        when(bookings.findById(1L)).thenReturn(Optional.of(booking));
+        when(bookings.findLockedById(1L)).thenReturn(Optional.of(booking));
 
         Booking stillPending = service.pay(1L, new PaymentRequest("UNAVAILABLE"));
 
@@ -185,7 +184,7 @@ class BookingServiceTest {
     void aConfirmedBookingCannotBePaidTwice() {
         Booking booking = savedBooking("k1");
         booking.confirm(Instant.now());
-        when(bookings.findById(1L)).thenReturn(Optional.of(booking));
+        when(bookings.findLockedById(1L)).thenReturn(Optional.of(booking));
 
         assertThatThrownBy(() -> service.pay(1L, new PaymentRequest("APPROVED")))
                 .isInstanceOf(InvalidBookingStateException.class);
@@ -194,7 +193,7 @@ class BookingServiceTest {
     @Test
     void aPendingBookingCanBeCancelled() {
         Booking booking = savedBooking("k1");
-        when(bookings.findById(1L)).thenReturn(Optional.of(booking));
+        when(bookings.findLockedById(1L)).thenReturn(Optional.of(booking));
         when(bookings.save(any(Booking.class))).thenAnswer(inv -> inv.getArgument(0));
 
         Booking cancelled = service.cancel(1L, "changed my mind");
@@ -207,7 +206,7 @@ class BookingServiceTest {
     void anExpiredBookingIsTerminal() {
         Booking booking = savedBooking("k1");
         booking.expire(Instant.now());
-        when(bookings.findById(1L)).thenReturn(Optional.of(booking));
+        when(bookings.findLockedById(1L)).thenReturn(Optional.of(booking));
 
         assertThatThrownBy(() -> service.cancel(1L, "too late"))
                 .isInstanceOf(InvalidBookingStateException.class)
@@ -217,7 +216,7 @@ class BookingServiceTest {
     @Test
     void aHoldCannotBeExpiredBeforeItsDeadline() {
         Booking booking = savedBooking("k1");
-        when(bookings.findById(1L)).thenReturn(Optional.of(booking));
+        when(bookings.findLockedById(1L)).thenReturn(Optional.of(booking));
 
         assertThatThrownBy(() -> service.expire(1L))
                 .isInstanceOf(InvalidBookingStateException.class)
@@ -229,8 +228,9 @@ class BookingServiceTest {
         Booking overdue = new Booking(42L, 7L, 3, new BigDecimal("250.00"), "k1",
                 Instant.now().minus(Duration.ofHours(1)),
                 Instant.now().minus(Duration.ofMinutes(5)));
-        when(bookings.findByStatusAndExpiresAtBefore(eq(BookingStatus.PENDING_PAYMENT), any()))
-                .thenReturn(java.util.List.of(overdue));
+        when(bookings.findOverdueIds(eq(BookingStatus.PENDING_PAYMENT), any()))
+                .thenReturn(java.util.List.of(1L));
+        when(bookings.findLockedById(1L)).thenReturn(Optional.of(overdue));
         when(bookings.save(any(Booking.class))).thenAnswer(inv -> inv.getArgument(0));
 
         assertThat(service.expireOverdue()).isEqualTo(1);

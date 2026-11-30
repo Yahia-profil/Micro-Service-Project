@@ -10,6 +10,7 @@ import com.ticketflow.bookingservice.service.BookingService;
 import jakarta.validation.Valid;
 import java.net.URI;
 import java.util.List;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -36,7 +37,12 @@ public class BookingController {
      */
     @PostMapping
     ResponseEntity<BookingResponse> create(@Valid @RequestBody BookingRequest request) {
-        BookingService.CreateResult result = service.create(request);
+        BookingService.CreateResult result;
+        try {
+            result = service.create(request);
+        } catch (DataIntegrityViolationException exception) {
+            result = service.replayConcurrentCreation(request).orElseThrow(() -> exception);
+        }
         BookingResponse body = BookingResponse.from(result.booking());
         if (result.replayed()) {
             return ResponseEntity.ok(body);

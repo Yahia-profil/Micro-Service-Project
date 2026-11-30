@@ -30,14 +30,30 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
      * Connection refused, timeout or an open circuit: the reservation is not created and
      * the caller gets an explicit 503. No fallback ever pretends the event is available.
      */
-    @ExceptionHandler({RetryableException.class, CallNotPermittedException.class, NoFallbackAvailableException.class})
+    @ExceptionHandler({RetryableException.class, CallNotPermittedException.class})
     ResponseEntity<Void> remoteUnavailable() {
         return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).build();
+    }
+
+    @ExceptionHandler(NoFallbackAvailableException.class)
+    ResponseEntity<?> remoteCircuitFailure(NoFallbackAvailableException exception) {
+        if (exception.getCause() instanceof FeignException.NotFound) {
+            return remoteNotFound();
+        }
+        if (exception.getCause() instanceof FeignException.Conflict) {
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(remoteConflict());
+        }
+        return remoteUnavailable();
     }
 
     @ExceptionHandler({InvalidBookingStateException.class, IdempotencyConflictException.class})
     ProblemDetail handleConflict(RuntimeException ex) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, ex.getMessage());
+    }
+
+    @ExceptionHandler(FeignException.Conflict.class)
+    ProblemDetail remoteConflict() {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, "The event cannot fulfill the seat hold");
     }
 
     @ExceptionHandler(IllegalArgumentException.class)

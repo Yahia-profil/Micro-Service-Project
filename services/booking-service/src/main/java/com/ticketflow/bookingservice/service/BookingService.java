@@ -18,6 +18,7 @@ import com.ticketflow.bookingservice.repos.BookingTransitionRepo;
 import feign.FeignException;
 import java.time.Duration;
 import java.util.Objects;
+import java.util.Optional;
 import java.time.Instant;
 import java.util.EnumSet;
 import java.util.List;
@@ -76,12 +77,6 @@ public class BookingService {
         }
     }
 
-    /**
-     * The event is validated remotely before any write, as required by the TP: if the call
-     * succeeds the existing logic runs; a 404 or an unreachable event-service is propagated
-     * and mapped to 404/503, never to a success. A replayed request then returns the
-     * original booking instead of creating a second one.
-     */
     public record CreateResult(Booking booking, boolean replayed) {
     }
 
@@ -90,17 +85,15 @@ public class BookingService {
                 ? UUID.randomUUID().toString()
                 : request.idempotencyKey().trim();
 
-        eventClient.getById(request.eventId());
-
         Booking existing = bookings.findByIdempotencyKey(key).orElse(null);
         if (existing != null) {
-            if (!samePayload(existing, request)) {
-                throw new IdempotencyConflictException(
-                        "Idempotency key " + key + " was already used with a different payload");
-            }
-            return new CreateResult(existing, true);
+            return replay(existing, request);
         }
 
+        EventResponse event = eventClient.getById(request.eventId());
+        if (request.unitPrice().compareTo(event.ticketPrice()) != 0) {
+            throw new InvalidBookingStateException("The submitted price differs from the catalogue price");
+        }
         Instant now = Instant.now();
         Booking booking = bookings.save(new Booking(
                 request.customerId(),
@@ -110,8 +103,26 @@ public class BookingService {
                 key,
                 now,
                 now.plus(holdDuration)));
+        // A failed local transaction cannot orphan seats indefinitely: the remote hold expires.
+        UUID holdId = booking.startSeatHold();
+        eventClient.reserveHold(booking.getEventId(), holdId,
+                new EventClient.Hold(booking.getQuantity(), booking.getExpiresAt(), booking.getUnitPrice()));
         trace(booking, null, BookingStatus.PENDING_PAYMENT, "Booking created, seats held", now);
         return new CreateResult(booking, false);
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<CreateResult> replayConcurrentCreation(BookingRequest request) {
+        return Optional.ofNullable(request.idempotencyKey()).map(String::trim)
+                .filter(key -> !key.isEmpty()).flatMap(bookings::findByIdempotencyKey)
+                .map(booking -> replay(booking, request));
+    }
+
+    private CreateResult replay(Booking existing, BookingRequest request) {
+        if (!samePayload(existing, request)) {
+            throw new IdempotencyConflictException("Idempotency key already used with a different booking");
+        }
+        return new CreateResult(existing, true);
     }
 
     @Transactional(readOnly = true)
@@ -141,9 +152,7 @@ public class BookingService {
      */
     public Booking pay(Long id, PaymentRequest request) {
         PaymentOutcome outcome = parseOutcome(request);
-        Booking booking = paymentMode.equals("remote")
-                ? bookings.findLockedById(id).orElseThrow(() -> new BookingNotFoundException(id))
-                : get(id);
+        Booking booking = mutableBooking(id);
         if (paymentMode.equals("remote") && (booking.getStatus() == BookingStatus.CONFIRMED
                 || booking.getStatus() == BookingStatus.PAYMENT_FAILED)) {
             return booking;
@@ -154,10 +163,15 @@ public class BookingService {
         }
 
         Instant now = Instant.now();
+        if ((booking.getSeatHoldId() != null || paymentMode.equals("remote"))
+                && !now.isBefore(booking.getExpiresAt())) {
+            throw new InvalidBookingStateException("Booking " + id + " has expired");
+        }
+        if (booking.getSeatHoldId() != null && outcome != PaymentOutcome.UNAVAILABLE) {
+            // Prevent the catalogue sweep from returning the seats while payment is in flight.
+            eventClient.pinHold(booking.getEventId(), booking.getSeatHoldId());
+        }
         if (paymentMode.equals("remote")) {
-            if (!now.isBefore(booking.getExpiresAt())) {
-                throw new InvalidBookingStateException("Booking " + id + " has expired");
-            }
             String key = "booking-" + id + "-" + booking.getIdempotencyKey()
                     + (outcome == PaymentOutcome.UNAVAILABLE ? "-unavailable" : "");
             PaymentClient.Command command = new PaymentClient.Command(id, booking.getCustomerId(),
@@ -173,6 +187,7 @@ public class BookingService {
             case DECLINED -> {
                 transition(booking, BookingStatus.PAYMENT_FAILED, "Payment declined by the provider", now);
                 booking.fail("Payment declined by the provider", now);
+                booking.requestSeatRelease();
             }
             case UNAVAILABLE -> {
                 return booking;
@@ -199,6 +214,7 @@ public class BookingService {
         Instant now = Instant.now();
         transition(booking, BookingStatus.CANCELLED, reason, now);
         booking.cancel(reason, now);
+        booking.requestSeatRelease();
         return bookings.save(booking);
     }
 
@@ -213,6 +229,7 @@ public class BookingService {
         Instant now = Instant.now();
         transition(booking, BookingStatus.EXPIRED, "Payment hold elapsed", now);
         booking.expire(now);
+        booking.requestSeatRelease();
         return bookings.save(booking);
     }
 
@@ -221,17 +238,15 @@ public class BookingService {
     @Transactional
     public int expireOverdue() {
         Instant now = Instant.now();
-        List<Booking> overdue = paymentMode.equals("remote")
-                ? bookings.findOverdueIds(BookingStatus.PENDING_PAYMENT, now).stream()
-                        .map(this::mutableBooking).toList()
-                : bookings.findByStatusAndExpiresAtBefore(BookingStatus.PENDING_PAYMENT, now);
         int expired = 0;
-        for (Booking booking : overdue) {
+        for (Long id : bookings.findOverdueIds(BookingStatus.PENDING_PAYMENT, now)) {
+            Booking booking = mutableBooking(id);
             if (!booking.isPending()) {
                 continue;
             }
             transition(booking, BookingStatus.EXPIRED, "Payment hold elapsed", now);
             booking.expire(now);
+            booking.requestSeatRelease();
             bookings.save(booking);
             expired++;
         }
@@ -239,9 +254,7 @@ public class BookingService {
     }
 
     private Booking mutableBooking(Long id) {
-        return paymentMode.equals("remote")
-                ? bookings.findLockedById(id).orElseThrow(() -> new BookingNotFoundException(id))
-                : get(id);
+        return bookings.findLockedById(id).orElseThrow(() -> new BookingNotFoundException(id));
     }
 
 
