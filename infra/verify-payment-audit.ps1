@@ -1,4 +1,4 @@
-param([string]$Gateway = 'http://localhost:8080', [int]$ExpirySeconds = 0)
+﻿param([string]$Gateway = 'http://localhost:8080', [int]$ExpirySeconds = 0)
 
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Net.Http
