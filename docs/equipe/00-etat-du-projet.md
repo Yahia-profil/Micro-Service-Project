@@ -4,7 +4,7 @@ Document à lire en premier. Il décrit ce qui existe réellement dans le dépô
 aujourd'hui, puis comment récupérer le travail et commencer.
 
 Dépôts :
-- Code : `https://github.com/Yahia-profil/ticketflow.git`
+- Code : `https://github.com/Yahia-profil/Micro-Service-Project.git`
 - Configuration : `https://github.com/Yahia-profil/ticketflow-config.git`
 - Amont (professeur, lecture seule) : `https://github.com/kahaidous/ticketflow.git`
 
@@ -94,7 +94,7 @@ git --version
 ```
 
 ```powershell
-git clone https://github.com/Yahia-profil/ticketflow.git
+git clone https://github.com/Yahia-profil/Micro-Service-Project.git
 cd ticketflow
 git fetch --all
 git checkout develop               # si elle n'existe pas encore :

@@ -16,7 +16,7 @@ qui contredise ce qui suit ; si ma demande semble l'exiger, signale l'incohéren
 TicketFlow : plateforme pédagogique de réservation de billets (événements, capacité limitée,
 réservation avec attente de paiement, paiement simulé, notifications, assistant).
 Monorepo Maven unique, microservices Spring Boot, une base H2 en mémoire par service.
-Code : https://github.com/Yahia-profil/ticketflow (branche de travail : develop).
+Code : https://github.com/Yahia-profil/Micro-Service-Project (branche de travail : develop).
 Config : https://github.com/Yahia-profil/ticketflow-config (branche main).
 Chacun ne modifie que son périmètre ; tout est dans le même dépôt.
 
@@ -122,7 +122,7 @@ docker --version   # pour la suite (Compose)
 ```
 
 ```powershell
-git clone https://github.com/Yahia-profil/ticketflow.git
+git clone https://github.com/Yahia-profil/Micro-Service-Project.git
 cd ticketflow
 git checkout develop                 # si absente : git checkout -b develop origin/feature/step-08-resilience
 git checkout -b feature/invoice-reporting

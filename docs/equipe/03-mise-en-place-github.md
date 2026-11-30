@@ -20,7 +20,7 @@ Vérifier sur GitHub : `develop` existe et contient `docs/equipe/`, `infra/`,
 
 ## 2. Ajouter les collaborateurs
 
-GitHub → dépôt `Yahia-profil/ticketflow` → **Settings → Collaborators → Add people**.
+GitHub → dépôt `Yahia-profil/Micro-Service-Project` → **Settings → Collaborators → Add people**.
 Rôle : **Write** (ni Admin, ni Maintain).
 
 | Personne | Pseudo GitHub | Rôle |

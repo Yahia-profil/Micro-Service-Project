@@ -77,7 +77,7 @@ its own `README.md`.
 
 Prerequisites: JDK 21, Maven (or the included wrapper), Docker.
 
-    git clone https://github.com/<your-user>/ticketflow.git
+    git clone https://github.com/Yahia-profil/Micro-Service-Project.git
     cd ticketflow
     mvn clean verify
 
