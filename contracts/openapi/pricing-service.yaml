@@ -6,4 +6,38 @@ info:
     Initial contract. Endpoints are added here before they are implemented.
 servers:
   - url: http://localhost:8090
-paths: {}
+paths:
+  /internal/pricing/promos/redeem:
+    post:
+      summary: Consume one promotion for an eligible booking
+      description: Only the booking backend may call this route after verifying eligibility and pricing.
+      security:
+        - pricingServiceToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [idempotencyKey, bookingId, promoCode, unitPrice, quantity]
+              properties:
+                idempotencyKey: {type: string, minLength: 1, maxLength: 120}
+                bookingId: {type: string, minLength: 1, maxLength: 120}
+                promoCode: {type: string, minLength: 1, maxLength: 50}
+                unitPrice: {type: number, minimum: 0, multipleOf: 0.01}
+                quantity: {type: integer, minimum: 1}
+      responses:
+        '200':
+          description: Redemption result or a quote without a discount if the promotion is unavailable
+        '400':
+          description: Invalid input
+        '403':
+          description: Missing or invalid service credentials
+        '409':
+          description: Booking or idempotency key used for a different redemption
+components:
+  securitySchemes:
+    pricingServiceToken:
+      type: apiKey
+      in: header
+      name: X-Pricing-Token
