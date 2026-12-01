@@ -49,6 +49,27 @@ docker compose -f infra/docker-compose.yml down -v       # efface les données
 La création automatique de topics est désactivée : sans `kafka-init`, un topic manquant
 produit une erreur explicite au lieu d'un topic mal configuré.
 
+## Bases de ticket-service et checkin-service
+
+Les deux services utilisent une base **H2 fichier** dans `TICKETFLOW_DATA_DIR`, fixé à `/data` dans leur image :
+monter un volume sur **`/data`** de chaque conteneur (`ticket-service.mv.db`, `checkin-service.mv.db`). Une base
+par instance. checkin-service lit aussi `TICKETFLOW_INSTANCE_ID` (groupe Kafka des révocations) : une valeur
+distincte par instance, stable entre les redémarrages.
+
+## Scénario de redémarrage (ticket-service + checkin-service)
+
+```bash
+bash infra/restart-scenario.sh            # compile, puis rejoue le scénario
+SKIP_BUILD=1 bash infra/restart-scenario.sh
+```
+
+Démarre son propre broker jetable (`tf-restart-kafka`, port 19092, supprimé à la fin) et lance les deux jars
+(profil `local`, sans Config Server ni Eureka, ports 18086/18087). Émet des billets, en scanne un, en révoque un,
+coupe Kafka (un `TicketIssued` reste en attente, l'entrée passe en 503), arrête et relance les deux services sur les
+mêmes bases et les mêmes groupes, rallume Kafka, puis vérifie : billet toujours consultable, second scan 409,
+billet révoqué refusé, entrée rouverte, message en attente publié avec le même `eventId`. Code de sortie non nul
+au premier écart (journaux et bases conservés). Prérequis : Docker, curl, JDK 21+ ; fonctionne sous Git Bash.
+
 ## Propriété
 
 `infra/` est réservé à l'intégrateur (`@Yahia-profil`). Les topics se modifient dans
