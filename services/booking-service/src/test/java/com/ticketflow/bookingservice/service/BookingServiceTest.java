@@ -105,7 +105,8 @@ class BookingServiceTest {
         });
         PricingClient.Command command = new PricingClient.Command(
                 "booking-11", "11", "SAVE20", new BigDecimal("250.00"), 3);
-        when(pricing.redeem(token, command)).thenReturn(new PricingClient.Redemption(true, new BigDecimal("600.00")));
+        when(pricing.redeem(token, command)).thenThrow(mock(feign.RetryableException.class))
+                .thenReturn(new PricingClient.Redemption(true, new BigDecimal("600.00")));
 
         BookingRequest request = new BookingRequest(7L, 42L, 3, new BigDecimal("250.00"), "k1", " save20 ");
         Booking booking = service.create(request).booking();
@@ -113,7 +114,7 @@ class BookingServiceTest {
         when(bookings.findByIdempotencyKey("k1")).thenReturn(Optional.of(booking));
         assertThat(service.create(request).booking().getTotalAmount()).isEqualByComparingTo("600.00");
         assertThatThrownBy(() -> service.create(request("k1"))).isInstanceOf(IdempotencyConflictException.class);
-        verify(pricing).redeem(token, command);
+        verify(pricing, org.mockito.Mockito.times(2)).redeem(token, command);
     }
 
     @Test
@@ -131,6 +132,32 @@ class BookingServiceTest {
 
         BookingRequest request = new BookingRequest(7L, 42L, 3, new BigDecimal("250.00"), "k1", "SAVE20");
         assertThat(service.create(request).booking().getTotalAmount()).isEqualByComparingTo("750.00");
+    }
+
+    @Test
+    void doesNotChargeCataloguePriceWhileRedemptionIsUncertain() {
+        PricingClient pricing = mock(PricingClient.class);
+        String token = "test-token-0123456789-test-token-0123456789";
+        service = new BookingService(bookings, transitions, eventClient, "PT15M", null, "local", pricing, token);
+        when(eventClient.getById(7L)).thenReturn(event());
+        when(bookings.save(any(Booking.class))).thenAnswer(invocation -> {
+            Booking booking = invocation.getArgument(0);
+            ReflectionTestUtils.setField(booking, "id", 11L);
+            return booking;
+        });
+        PricingClient.Command command = new PricingClient.Command(
+                "booking-11", "11", "SAVE20", new BigDecimal("250.00"), 3);
+        var timeout = mock(feign.RetryableException.class);
+        when(pricing.redeem(token, command)).thenThrow(timeout, timeout, timeout, timeout)
+                .thenReturn(new PricingClient.Redemption(true, new BigDecimal("600.00")));
+        BookingRequest request = new BookingRequest(7L, 42L, 3, new BigDecimal("250.00"), "k1", "SAVE20");
+        Booking booking = service.create(request).booking();
+        assertThat(booking.isPromotionPending()).isTrue();
+        when(bookings.findLockedById(11L)).thenReturn(Optional.of(booking));
+        assertThat(service.pay(11L, new PaymentRequest("APPROVED")).getStatus()).isEqualTo(BookingStatus.PENDING_PAYMENT);
+        when(bookings.findByIdempotencyKey("k1")).thenReturn(Optional.of(booking));
+        assertThat(service.create(request).booking().getTotalAmount()).isEqualByComparingTo("600.00");
+        assertThat(booking.isPromotionPending()).isFalse();
     }
 
     @Test

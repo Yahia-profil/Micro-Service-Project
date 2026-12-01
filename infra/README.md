@@ -48,8 +48,12 @@ Pour que `POST /api/bookings` applique un `promoCode` facultatif, fournir
 `PRICING_REDEMPTION_TOKEN` (32 caractères minimum) à Compose depuis l'environnement.
 Booking utilise le prix catalogue vérifié et consomme la promotion lors de la création
 de la réservation. Le quota est donc consommé même si la réservation expire ensuite.
-Une promotion inconnue, expirée, épuisée ou un service pricing indisponible conserve
-le tarif normal. Le total enregistré reste identique lors d'un rejeu de la réservation.
+Une promotion inconnue, expirée ou épuisée conserve le tarif normal. Si le pricing
+est injoignable avant la consommation, le tarif normal s'applique également.
+En cas de réponse perdue, Booking rejoue la même consommation. Si le résultat
+reste incertain, la création renvoie `202` avec `promotionPending=true`. Rejouez
+la création avec la même clé ou la demande de paiement sur la même réservation.
+Le paiement attend le montant définitif et la retenue conserve sa durée initiale.
 La route de consommation interne ne passe pas par le Gateway.
 
 La création de promotions requiert l'en-tête `X-Pricing-Admin-Token`.
@@ -60,7 +64,11 @@ Pour ajouter les deux services de billetterie, combinez les profils `full` et
 `admission`. Fournissez la même valeur de `TICKET_HMAC_SECRET` aux deux services
 (au moins 32 caractères). Les deux volumes `ticket-data` et `checkin-data`
 montent `/data`. Ce profil utilise une seule instance de check-in. Ses routes
-de démonstration restent disponibles uniquement sous le profil Spring `local`.
+de simulation restent disponibles uniquement sous le profil Spring `local`.
+Pour passer par le Gateway, configurez `ADMISSION_PROFILE=secured`,
+`TICKETFLOW_AUTH_ISSUER_URI` et `TICKETFLOW_AUTH_AUDIENCE`. Les services valident le
+JWT relayé par le Gateway. L'émetteur doit attribuer `customer_id` (numérique) aux
+clients et inclure `checkin-agent` dans la claim `roles` des agents.
 
 ## Adresses et listeners
 

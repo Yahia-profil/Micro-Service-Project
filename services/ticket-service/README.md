@@ -5,8 +5,8 @@ Port **8086** · package `com.ticketflow.ticketservice` · H2 fichier (persistan
 
 | Méthode | Chemin | Rôle | Réponses |
 |---|---|---|---|
-| GET | `/api/tickets/{bookingId}` | **profil `local` uniquement** : billet d'une réservation | 200, 404 |
-| GET | `/api/tickets/code/{code}` | **profil `local` uniquement** : retrouver un billet par son code | 200, 404 |
+| GET | `/api/tickets/{bookingId}` | **profils `local` et `secured`** : billet d'une réservation | 200, 404 |
+| GET | `/api/tickets/code/{code}` | **profils `local` et `secured`** : retrouver un billet par son code | 200, 404 |
 | POST | `/dev/booking-confirmed` | **profil `local` uniquement** : simule un message `ticketflow.booking.confirmed` (même JSON) | 201 créé, 200 rejeu, 409 conflit ou réservation annulée, 400 |
 | POST | `/dev/booking-cancelled` | **profil `local` uniquement** : simule un message `ticketflow.booking.cancelled` (même JSON) | 200, 400 |
 
@@ -87,24 +87,11 @@ Messages JSON dans l'enveloppe commune (`contracts/events/envelope.schema.json`)
   dans `lastError`) ; les lignes publiées ne sont pas encore purgées.
 
 ## Contrôle des accès
-`GET /api/tickets/**` renvoie un `qrPayload` **utilisable** (il ouvre la porte) à qui le demande, sans vérifier que
-l'appelant possède le billet. Ces routes n'existent donc **qu'avec le profil `local`** (démo sur un poste) et
-`SimulationDisabledTest` vérifie qu'elles répondent 404 sans lui. **Ne pas activer le profil `local` derrière la
-Gateway.**
 
-Conditions pour les exposer via la Gateway (route `/api/tickets/**`) :
-1. **Authentification à la Gateway** (JWT validé) ; les requêtes anonymes sont refusées avant le service.
-2. **Identité vérifiable côté service** : le service valide lui-même le JWT relayé (resource server), ou la Gateway
-   supprime tout en-tête d'identité venant du client puis injecte le sien, et le service n'accepte que les appels
-   de la Gateway. Un en-tête `X-User-Id` posé par le client ne doit jamais suffire.
-3. **Propriété vérifiée côté serveur** : `GET /api/tickets/{bookingId}` ne renvoie le billet que si
-   `ticket.customerId` = client authentifié (sinon **404**, pour ne pas révéler l'existence du billet) ; rôle
-   `ADMIN`/support en lecture **sans** `qrPayload`.
-4. `GET /api/tickets/code/{code}` réservé au personnel (`STAFF`/`ADMIN`), **sans** `qrPayload` dans la réponse.
-5. `/dev/**` n'est jamais routé ; le profil `local` n'est jamais actif en dehors d'un poste de développement.
-6. Tests MockMvc : 401 sans jeton, 404 pour le billet d'un autre client, 200 pour le propriétaire.
-
-Tant que 2 à 4 ne sont pas codés et testés, garder `@Profile("local")` sur `TicketController`.
+Le profil `secured` exige un JWT signé par `TICKETFLOW_AUTH_ISSUER_URI` avec l'audience
+`TICKETFLOW_AUTH_AUDIENCE`. Le service valide lui-même le jeton. Le profil `local`
+permet une démo sur un poste et ses routes `/dev/**` ne sont pas routées.
+Le client ne peut consulter que ses billets, selon la claim numérique `customer_id`.
 
 ## Contrat du `qrPayload` (partagé avec checkin-service)
 

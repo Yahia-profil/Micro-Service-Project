@@ -15,7 +15,8 @@ public record BookingResponse(
         BookingStatus status,
         String failureReason,
         Instant createdAt,
-        Instant expiresAt) {
+        Instant expiresAt,
+        boolean promotionPending) {
 
     public static BookingResponse from(Booking booking) {
         return new BookingResponse(
@@ -28,6 +29,7 @@ public record BookingResponse(
                 booking.getStatus(),
                 booking.getFailureReason(),
                 booking.getCreatedAt(),
-                booking.getExpiresAt());
+                booking.getExpiresAt(),
+                booking.isPromotionPending());
     }
 }

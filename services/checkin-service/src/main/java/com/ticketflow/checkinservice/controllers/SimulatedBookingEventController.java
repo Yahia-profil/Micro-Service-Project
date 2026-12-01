@@ -15,7 +15,7 @@ import org.springframework.web.bind.annotation.RestController;
  * exposes it. Calls the same method as the Kafka listener. 200 {bookingId, firstNotice}, 400.
  */
 @RestController
-@Profile("local")
+@Profile("local & !secured")
 public class SimulatedBookingEventController {
 
     private final RevocationService revocations;

@@ -44,6 +44,9 @@ public class BookingController {
             result = service.replayConcurrentCreation(request).orElseThrow(() -> exception);
         }
         BookingResponse body = BookingResponse.from(result.booking());
+        if (body.promotionPending() && result.booking().isPending()) {
+            return ResponseEntity.accepted().header("Retry-After", "2").body(body);
+        }
         if (result.replayed()) {
             return ResponseEntity.ok(body);
         }

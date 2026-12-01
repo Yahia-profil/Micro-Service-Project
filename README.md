@@ -34,8 +34,10 @@ bookings, unreliable payment providers, and asynchronous notifications.
 | `payment-service` | Simulated payment, idempotency and Kafka events (8084) | Spring Web, JPA, Kafka | Implemented |
 | `audit-service` | Queryable, deduplicated Kafka event history (8092) | Spring Web, JPA, Kafka | Implemented |
 | `pricing-service` | Promotion quotes and redemption (8090) | Spring Web, JPA, Kafka | Implemented |
+| `ticket-service` | Ticket issuance and ownership-checked lookup (8086) | Spring Web, JPA, Kafka | Implemented |
+| `checkin-service` | QR admission, duplicate prevention and revocation (8087) | Spring Web, JPA, Kafka | Implemented |
 | `notification-service` | Confirmation emails/SMS | Kafka consumer | Planned |
-| `ai-assistant-service` | Read-only catalogue assistant with a stub provider (8093) | Spring Web | Implemented |
+| `ai-assistant-service` | Read-only catalogue and booking status (8093) | Spring Web, JWT | Implemented |
 
 ## Roadmap
 

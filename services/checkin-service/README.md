@@ -6,9 +6,9 @@ Contrôle les billets à l'entrée : vérifie le `qrPayload` signé par ticket-s
 
 | Méthode | Chemin | Rôle | Réponses |
 |---|---|---|---|
-| POST | `/api/checkins` | **profil `local` uniquement** : scan d'un billet `{"qrPayload": "..."}` (+ `eventId`, `gate` optionnels) | 201 admis, 400, 409 déjà utilisé ou révoqué, 422 mauvais événement |
-| GET | `/api/checkins?eventId=` | **profil `local` uniquement** : entrées d'un événement, la plus ancienne d'abord | 200 (liste, éventuellement vide), 400 |
-| GET | `/api/checkins/{ticketCode}` | **profil `local` uniquement** : entrée enregistrée pour ce billet | 200, 404 |
+| POST | `/api/checkins` | **profils `local` et `secured`** : scan d'un billet `{"qrPayload": "..."}` (+ `eventId`, `gate` optionnels) | 201 admis, 400, 409 déjà utilisé ou révoqué, 422 mauvais événement |
+| GET | `/api/checkins?eventId=` | **profils `local` et `secured`** : entrées d'un événement, la plus ancienne d'abord | 200 (liste, éventuellement vide), 400 |
+| GET | `/api/checkins/{ticketCode}` | **profils `local` et `secured`** : entrée enregistrée pour ce billet | 200, 404 |
 | POST | `/dev/booking-cancelled` | **profil `local` uniquement** : simule un message `ticketflow.booking.cancelled` (même JSON) | 200, 400 |
 
 Hors profil `local`, **aucune route HTTP métier n'existe** (404) : voir [Contrôle des accès](#contrôle-des-accès).
@@ -91,22 +91,11 @@ même `eventId`**, sans laisser un message plus récent le doubler (`OutboxRelay
 Livraison au moins une fois : les consommateurs dédupliquent sur `eventId`.
 
 ## Contrôle des accès
-Rien ne vérifie aujourd'hui que l'appelant de `POST /api/checkins` est un **agent de contrôle**, ni que celui qui
-liste les entrées est du personnel. Ces routes n'existent donc **qu'avec le profil `local`** (démo sur un poste) ;
-`AccessDisabledTest` vérifie qu'elles répondent 404 sans lui. **Ne pas activer le profil `local` derrière la Gateway.**
 
-Conditions pour les exposer via la Gateway (route `/api/checkins/**`) :
-1. **Authentification à la Gateway** (JWT validé) ; les requêtes anonymes sont refusées avant le service.
-2. **Identité vérifiable côté service** : le service valide lui-même le JWT relayé (resource server), ou la Gateway
-   supprime tout en-tête d'identité venant du client puis injecte le sien, et le service n'accepte que les appels
-   de la Gateway.
-3. **Rôle vérifié côté serveur** : `POST /api/checkins` exige `GATE_AGENT` (sinon 403) ; la porte (`gate`) et, si
-   possible, l'événement viennent du jeton de l'agent et non du corps de la requête.
-4. `GET /api/checkins**` exige `ORGANIZER` ou `ADMIN`.
-5. `/dev/**` n'est jamais routé ; le profil `local` n'est jamais actif en dehors d'un poste de développement.
-6. Tests MockMvc : 401 sans jeton, 403 pour un client, 201 pour un agent.
-
-Tant que 2 à 4 ne sont pas codés et testés, garder `@Profile("local")` sur `CheckInController`.
+Le profil `secured` exige un JWT signé par `TICKETFLOW_AUTH_ISSUER_URI` avec l'audience
+`TICKETFLOW_AUTH_AUDIENCE`. Le service valide lui-même le jeton. Le profil `local`
+permet une démo sur un poste et ses routes `/dev/**` ne sont pas routées.
+La claim `roles` doit contenir `checkin-agent` pour scanner ou consulter les entrées.
 
 ## Copie du signataire
 `signing/TicketSigner` est une copie de celui de ticket-service (seul le package diffère). Un **vecteur de test commun**

@@ -52,7 +52,7 @@ class AssistantPrivacyAndControllerRegressionTest {
         when(llmClient.generateAnswer(any(), any())).thenReturn("Voici les événements publics disponibles.");
 
         AssistantService service = new AssistantService(true, readOnlyClient, llmClient);
-        AssistantController controller = new AssistantController(service);
+        AssistantController controller = new AssistantController(service, java.util.Optional.empty());
 
         TelegramUpdate telegramUpdate = new ObjectMapper().readValue(
                 "{\"message\":{\"text\":\"Voir réservation #77 svp\"}}",
@@ -60,7 +60,7 @@ class AssistantPrivacyAndControllerRegressionTest {
         );
 
         ResponseEntity<AskResponse> askResponse = controller.ask(
-                new AskRequest("Quel est le statut de ma réservation #77 ?")
+                new AskRequest("Quel est le statut de ma réservation #77 ?"), null
         );
         ResponseEntity<AskResponse> webhookResponse = controller.telegramWebhook(telegramUpdate);
 

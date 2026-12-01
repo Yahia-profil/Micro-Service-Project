@@ -47,6 +47,8 @@ public class Booking {
     @Column(length = 50)
     private String promoCode;
 
+    private Boolean promotionPending;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 32)
     private BookingStatus status;
@@ -163,6 +165,16 @@ public class Booking {
     public void applyPricing(String promoCode, BigDecimal totalAmount) {
         this.promoCode = promoCode;
         this.totalAmount = totalAmount;
+        this.promotionPending = false;
+    }
+
+    public boolean isPromotionPending() {
+        return Boolean.TRUE.equals(promotionPending);
+    }
+
+    public void deferPricing(String promoCode) {
+        this.promoCode = promoCode;
+        this.promotionPending = true;
     }
 
     public BookingStatus getStatus() {

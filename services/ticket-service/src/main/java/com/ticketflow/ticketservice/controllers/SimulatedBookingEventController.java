@@ -25,7 +25,7 @@ import org.springframework.web.bind.annotation.RestController;
  * booking-cancelled: 200 with the revoked ticket code (null when no ticket was issued yet), 400.
  */
 @RestController
-@Profile("local")
+@Profile("local & !secured")
 public class SimulatedBookingEventController {
 
     private final TicketIssuer issuer;
