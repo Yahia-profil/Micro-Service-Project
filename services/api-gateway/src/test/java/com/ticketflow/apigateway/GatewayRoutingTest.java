@@ -34,6 +34,7 @@ import org.springframework.test.context.DynamicPropertySource;
             "spring.cloud.config.enabled=false",
             "eureka.client.enabled=false",
             "server.port=0",
+            "ticketflow.admission.profile=secured",
             "management.endpoints.web.exposure.include=health,info,gateway",
             "management.endpoint.gateway.access=read_only",
             "spring.cloud.gateway.server.webflux.routes[0].id=customer-service",
@@ -70,6 +71,10 @@ class GatewayRoutingTest {
         registry.add("test.backend.url", () -> "http://127.0.0.1:" + backend.getAddress().getPort());
         registry.add("spring.cloud.discovery.client.simple.instances.customer-service[0].uri",
                 () -> "http://127.0.0.1:" + backend.getAddress().getPort());
+        registry.add("spring.cloud.discovery.client.simple.instances.ticket-service[0].uri",
+                () -> "http://127.0.0.1:" + backend.getAddress().getPort());
+        registry.add("spring.cloud.discovery.client.simple.instances.checkin-service[0].uri",
+                () -> "http://127.0.0.1:" + backend.getAddress().getPort());
     }
 
     @AfterAll
@@ -87,6 +92,15 @@ class GatewayRoutingTest {
                 .GET()
                 .build();
         return client.send(request, HttpResponse.BodyHandlers.ofString());
+    }
+
+    @Test
+    void secureAdmissionRoutesStartAndForwardOnlyBusinessPaths() throws Exception {
+        assertThat(get("/api/tickets/7").statusCode()).isEqualTo(200);
+        assertThat(lastBackendPath.get()).isEqualTo("/api/tickets/7");
+        assertThat(get("/api/checkins?eventId=1").statusCode()).isEqualTo(200);
+        assertThat(lastBackendPath.get()).isEqualTo("/api/checkins");
+        assertThat(get("/dev/booking-confirmed").statusCode()).isEqualTo(404);
     }
 
     @Test

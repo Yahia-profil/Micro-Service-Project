@@ -10,7 +10,7 @@ import org.springframework.context.annotation.Configuration;
 @ConditionalOnProperty(name = "ticketflow.admission.profile", havingValue = "secured")
 class AdmissionRoutes {
     @Bean
-    RouteLocator admissionRoutes(RouteLocatorBuilder routes) {
+    RouteLocator securedAdmissionRouteLocator(RouteLocatorBuilder routes) {
         return routes.routes()
                 .route("ticket-service", route -> route.path("/api/tickets/**").uri("lb://ticket-service"))
                 .route("checkin-service", route -> route.path("/api/checkins", "/api/checkins/**")
