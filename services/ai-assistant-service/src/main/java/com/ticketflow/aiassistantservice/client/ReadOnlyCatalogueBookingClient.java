@@ -88,11 +88,11 @@ public class ReadOnlyCatalogueBookingClient {
                 }
             }
 
-            int number = root.path("number").asInt(safePage);
+            int number = root.path("page").asInt(safePage);
             int pageSize = root.path("size").asInt(safeSize);
             long totalElements = root.path("totalElements").asLong(content.size());
             int totalPages = root.path("totalPages").asInt(content.isEmpty() ? 0 : 1);
-            boolean last = root.path("last").asBoolean(true);
+            boolean last = totalPages == 0 || number >= totalPages - 1;
 
             return new EventPageResponse(content, number, pageSize, totalElements, totalPages, last);
         } catch (Exception ex) {

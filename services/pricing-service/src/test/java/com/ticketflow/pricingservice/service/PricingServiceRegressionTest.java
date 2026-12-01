@@ -7,7 +7,6 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -31,11 +30,10 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.beans.factory.ObjectProvider;
-import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.transaction.support.TransactionCallback;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @ExtendWith(MockitoExtension.class)
 class PricingServiceRegressionTest {
@@ -49,10 +47,7 @@ class PricingServiceRegressionTest {
     private PromoRedemptionRepository promoRedemptionRepository;
 
     @Mock
-    private ObjectProvider<KafkaTemplate<String, String>> kafkaTemplateProvider;
-
-    @Mock
-    private KafkaTemplate<String, String> kafkaTemplate;
+    private TransactionTemplate transactions;
 
     private Clock clock;
     private PricingService pricingService;
@@ -60,11 +55,12 @@ class PricingServiceRegressionTest {
     @BeforeEach
     void setUp() {
         clock = Clock.fixed(FIXED_NOW, ZoneOffset.UTC);
-        when(kafkaTemplateProvider.getIfAvailable()).thenReturn(kafkaTemplate);
+        org.mockito.Mockito.lenient().when(transactions.execute(any())).thenAnswer(invocation ->
+                invocation.<TransactionCallback<?>>getArgument(0).doInTransaction(null));
         pricingService = new PricingService(
                 promoCodeRepository,
                 promoRedemptionRepository,
-                kafkaTemplateProvider,
+                transactions,
                 clock
         );
     }
@@ -88,7 +84,6 @@ class PricingServiceRegressionTest {
         assertEquals(0, new BigDecimal("90.00").compareTo(response.total()));
         assertEquals(0, promo.getUsedCount());
         verify(promoCodeRepository, never()).incrementUsedCountIfEligible(any(), any());
-        verify(kafkaTemplate, never()).send(any(), any(), any());
     }
 
     @Test
@@ -130,7 +125,7 @@ class PricingServiceRegressionTest {
     }
 
     @Test
-    void redeemPromoShouldBeIdempotentOnReplayAndPublishStandardKafkaEnvelope() {
+    void redeemPromoShouldBeIdempotentOnReplay() {
         PromoCode promo = new PromoCode(
                 "FEST25",
                 new BigDecimal("25.00"),
@@ -177,16 +172,6 @@ class PricingServiceRegressionTest {
         assertEquals(storedRedemption.getEventId(), replay.eventId());
         assertEquals(0, new BigDecimal("60.00").compareTo(replay.total()));
 
-        ArgumentCaptor<String> payloadCaptor = ArgumentCaptor.forClass(String.class);
-        verify(kafkaTemplate, atLeastOnce()).send(
-                eq("ticketflow.promo.redeemed"),
-                eq("FEST25"),
-                payloadCaptor.capture()
-        );
-        String jsonPayload = payloadCaptor.getValue();
-        assertTrue(jsonPayload.contains("\"eventVersion\":1"));
-        assertTrue(jsonPayload.contains("\"promoCode\":\"FEST25\""));
-        assertTrue(jsonPayload.contains("\"eventId\":\"" + initial.eventId() + "\""));
     }
 
     @Test

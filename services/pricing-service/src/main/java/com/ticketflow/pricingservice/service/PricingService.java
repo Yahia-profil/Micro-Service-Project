@@ -18,40 +18,35 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.ObjectProvider;
+import java.util.Objects;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
-import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.server.ResponseStatusException;
 
 @Service
 public class PricingService {
 
     public static final String TOPIC_PROMO_REDEEMED = "ticketflow.promo.redeemed";
-    public static final int EVENT_VERSION = 1;
-    public static final String EVENT_TYPE_PROMO_REDEEMED = "PROMO_REDEEMED";
 
-    private static final Logger log = LoggerFactory.getLogger(PricingService.class);
     private static final BigDecimal HUNDRED = BigDecimal.valueOf(100);
 
     private final PromoCodeRepository promoCodeRepository;
     private final PromoRedemptionRepository promoRedemptionRepository;
-    private final KafkaTemplate<String, String> kafkaTemplate;
+    private final TransactionTemplate transactions;
     private final Clock clock;
 
     public PricingService(
             PromoCodeRepository promoCodeRepository,
             PromoRedemptionRepository promoRedemptionRepository,
-            ObjectProvider<KafkaTemplate<String, String>> kafkaTemplateProvider,
+            TransactionTemplate transactions,
             Clock clock
     ) {
         this.promoCodeRepository = promoCodeRepository;
         this.promoRedemptionRepository = promoRedemptionRepository;
-        this.kafkaTemplate = kafkaTemplateProvider.getIfAvailable();
+        this.transactions = transactions;
         this.clock = clock;
     }
 
@@ -119,97 +114,63 @@ public class PricingService {
         return new QuoteResponse(unitPrice, discount, total, true);
     }
 
-    /**
-     * Consomme un code promo de façon atomique et idempotente, puis publie l'événement Kafka.
-     */
-    @Transactional
     public RedeemPromoResponse redeemPromo(RedeemPromoRequest request) {
-        String idempotencyKey = request.idempotencyKey().trim();
-        Optional<PromoRedemption> existing = promoRedemptionRepository.findByIdempotencyKey(idempotencyKey);
-        if (existing.isPresent()) {
-            PromoRedemption savedRedemption = existing.get();
-            return new RedeemPromoResponse(
-                    savedRedemption.getEventId(),
-                    savedRedemption.getIdempotencyKey(),
-                    savedRedemption.getPromoCode(),
-                    true,
-                    true,
-                    savedRedemption.getUnitPrice(),
-                    savedRedemption.getDiscountAmount(),
-                    savedRedemption.getFinalTotal()
-            );
-        }
-
-        BigDecimal unitPrice = request.unitPrice().setScale(2, RoundingMode.HALF_UP);
-        BigDecimal subtotal = unitPrice.multiply(BigDecimal.valueOf(request.quantity())).setScale(2, RoundingMode.HALF_UP);
-        BigDecimal zeroDiscount = BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
-        String normalizedCode = normalizeCode(request.promoCode());
-
-        Optional<PromoCode> promoOpt = promoCodeRepository.findByCode(normalizedCode);
-        if (promoOpt.isEmpty()) {
-            return new RedeemPromoResponse(null, idempotencyKey, normalizedCode, false, false, unitPrice, zeroDiscount, subtotal);
-        }
-
-        PromoCode promo = promoOpt.get();
-        Instant now = Instant.now(clock);
-        int updatedRows = promoCodeRepository.incrementUsedCountIfEligible(normalizedCode, now);
-        if (updatedRows == 0) {
-            return new RedeemPromoResponse(null, idempotencyKey, normalizedCode, false, false, unitPrice, zeroDiscount, subtotal);
-        }
-
-        BigDecimal discount = computeDiscount(subtotal, promo.getPercentage());
-        BigDecimal total = subtotal.subtract(discount).setScale(2, RoundingMode.HALF_UP);
-        UUID eventId = UUID.randomUUID();
-
-        PromoRedemption redemption = new PromoRedemption(
-                idempotencyKey,
-                request.bookingId(),
-                normalizedCode,
-                eventId,
-                request.quantity(),
-                unitPrice,
-                discount,
-                total,
-                now
-        );
-
         try {
-            promoRedemptionRepository.saveAndFlush(redemption);
-        } catch (DataIntegrityViolationException ex) {
-            PromoRedemption concurrentSaved = promoRedemptionRepository.findByIdempotencyKey(idempotencyKey)
-                    .orElseThrow(() -> ex);
-            return new RedeemPromoResponse(
-                    concurrentSaved.getEventId(),
-                    concurrentSaved.getIdempotencyKey(),
-                    concurrentSaved.getPromoCode(),
-                    true,
-                    true,
-                    concurrentSaved.getUnitPrice(),
-                    concurrentSaved.getDiscountAmount(),
-                    concurrentSaved.getFinalTotal()
-            );
+            return Objects.requireNonNull(transactions.execute(status -> redeemInTransaction(request)));
+        } catch (DataIntegrityViolationException exception) {
+            // The failed transaction has rolled back its quota increment before this read.
+            return existingRedemption(request).orElseThrow(() -> exception);
+        }
+    }
+
+    private RedeemPromoResponse redeemInTransaction(RedeemPromoRequest request) {
+        Optional<RedeemPromoResponse> replay = existingRedemption(request);
+        if (replay.isPresent()) {
+            return replay.get();
         }
 
-        publishPromoRedeemed(
-                eventId,
-                now,
-                normalizedCode,
-                request.bookingId(),
-                request.quantity(),
-                discount,
-                total
-        );
+        String key = request.idempotencyKey().trim();
+        String code = normalizeCode(request.promoCode());
+        BigDecimal unitPrice = request.unitPrice().setScale(2, RoundingMode.UNNECESSARY);
+        BigDecimal subtotal = unitPrice.multiply(BigDecimal.valueOf(request.quantity()));
+        if (subtotal.precision() > 12) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "The line total exceeds the supported amount");
+        }
+        Instant now = Instant.now(clock);
+        Optional<PromoCode> promo = promoCodeRepository.findByCode(code);
+        if (promo.isEmpty() || promoCodeRepository.incrementUsedCountIfEligible(code, now) == 0) {
+            // A concurrent request may have used the last available slot with this key.
+            return existingRedemption(request).orElseGet(() -> new RedeemPromoResponse(
+                    null, key, code, false, false, unitPrice, BigDecimal.ZERO.setScale(2), subtotal));
+        }
 
-        return new RedeemPromoResponse(
-                eventId,
-                idempotencyKey,
-                normalizedCode,
-                true,
-                false,
-                unitPrice,
-                discount,
-                total
-        );
+        BigDecimal discount = computeDiscount(subtotal, promo.get().getPercentage());
+        PromoRedemption redemption = promoRedemptionRepository.saveAndFlush(new PromoRedemption(
+                key, request.bookingId().trim(), code, UUID.randomUUID(), request.quantity(),
+                unitPrice, discount, subtotal.subtract(discount), now));
+        return toRedemptionResponse(redemption, false);
+    }
+
+    private Optional<RedeemPromoResponse> existingRedemption(RedeemPromoRequest request) {
+        Optional<PromoRedemption> stored = promoRedemptionRepository.findByIdempotencyKey(request.idempotencyKey().trim())
+                .or(() -> promoRedemptionRepository.findByBookingId(request.bookingId().trim()));
+        return stored.map(redemption -> {
+            if (!redemption.getIdempotencyKey().equals(request.idempotencyKey().trim())
+                    || !redemption.getBookingId().equals(request.bookingId().trim())
+                    || !redemption.getPromoCode().equals(normalizeCode(request.promoCode()))
+                    || redemption.getQuantity() != request.quantity()
+                    || redemption.getUnitPrice().compareTo(request.unitPrice()) != 0) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT,
+                        "The reservation or idempotency key belongs to another redemption");
+            }
+            return toRedemptionResponse(redemption, true);
+        });
+    }
+
+    private RedeemPromoResponse toRedemptionResponse(PromoRedemption redemption, boolean replayed) {
+        return new RedeemPromoResponse(redemption.getEventId(), redemption.getIdempotencyKey(),
+                redemption.getPromoCode(), true, replayed, redemption.getUnitPrice(),
+                redemption.getDiscountAmount(), redemption.getFinalTotal());
     }
 
     private BigDecimal computeDiscount(BigDecimal subtotal, BigDecimal percentage) {
@@ -219,43 +180,6 @@ public class PricingService {
             return subtotal;
         }
         return discount;
-    }
-
-    private void publishPromoRedeemed(
-            UUID eventId,
-            Instant occurredAt,
-            String promoCode,
-            String bookingId,
-            int quantity,
-            BigDecimal discount,
-            BigDecimal total
-    ) {
-        if (kafkaTemplate == null) {
-            return;
-        }
-        String safeBookingId = bookingId == null ? "" : escapeJson(bookingId);
-        String payload = String.format(
-                Locale.ROOT,
-                "{\"eventId\":\"%s\",\"eventVersion\":%d,\"eventType\":\"%s\",\"occurredAt\":\"%s\",\"data\":{\"promoCode\":\"%s\",\"bookingId\":\"%s\",\"quantity\":%d,\"discount\":%s,\"total\":%s}}",
-                eventId,
-                EVENT_VERSION,
-                EVENT_TYPE_PROMO_REDEEMED,
-                occurredAt.toString(),
-                escapeJson(promoCode),
-                safeBookingId,
-                quantity,
-                discount.toPlainString(),
-                total.toPlainString()
-        );
-        try {
-            kafkaTemplate.send(TOPIC_PROMO_REDEEMED, promoCode, payload);
-        } catch (Exception ex) {
-            log.warn("Unable to publish {} for promoCode={}: {}", TOPIC_PROMO_REDEEMED, promoCode, ex.getMessage());
-        }
-    }
-
-    private String escapeJson(String value) {
-        return value.replace("\\", "\\\\").replace("\"", "\\\"");
     }
 
     private String normalizeCode(String rawCode) {

@@ -85,7 +85,7 @@ public class AssistantService {
         }
         return events.stream()
                 .map(e -> "Event #" + e.id() + " (" + e.title() + ", city=" + e.city()
-                        + ", availableSeats=" + e.availableSeats() + ")")
+                        + ", availableCapacity=" + e.availableCapacity() + ")")
                 .collect(Collectors.joining("; "));
     }
 }

@@ -7,6 +7,6 @@ public record EventSummary(
         Long id,
         String title,
         String city,
-        Integer availableSeats
+        Integer availableCapacity
 ) {
 }

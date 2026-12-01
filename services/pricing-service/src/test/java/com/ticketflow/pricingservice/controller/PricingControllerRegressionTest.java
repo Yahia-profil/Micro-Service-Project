@@ -25,7 +25,7 @@ class PricingControllerRegressionTest {
 
     @Test
     void createPromoShouldReturnForbiddenWhenPublicCreationDisabled() {
-        PricingController controller = new PricingController(pricingService, false);
+        PricingController controller = new PricingController(pricingService, false, "");
         PromoCodeRequest request = new PromoCodeRequest(
                 "NEW10",
                 new BigDecimal("10.00"),

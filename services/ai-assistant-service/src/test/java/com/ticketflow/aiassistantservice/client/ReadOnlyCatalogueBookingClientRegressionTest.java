@@ -29,20 +29,19 @@ class ReadOnlyCatalogueBookingClientRegressionTest {
                       "id": 101,
                       "title": "Casablanca Tech Summit",
                       "city": "Casablanca",
-                      "availableSeats": 45
+                      "availableCapacity": 45
                     },
                     {
                       "id": 102,
                       "title": "Rabat Jazz Night",
                       "city": "Rabat",
-                      "availableSeats": 12
+                      "availableCapacity": 12
                     }
                   ],
-                  "number": 0,
+                  "page": 0,
                   "size": 20,
                   "totalElements": 2,
-                  "totalPages": 1,
-                  "last": true
+                  "totalPages": 1
                 }
                 """;
 
@@ -61,6 +60,7 @@ class ReadOnlyCatalogueBookingClientRegressionTest {
 
         assertEquals(2, page.content().size());
         assertEquals("Casablanca Tech Summit", page.content().get(0).title());
+        assertEquals(45, page.content().getFirst().availableCapacity());
         assertEquals(0, page.number());
         assertEquals(20, page.size());
         assertEquals(2L, page.totalElements());

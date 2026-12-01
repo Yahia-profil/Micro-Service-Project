@@ -15,7 +15,8 @@ import java.util.UUID;
 @Table(
         name = "promo_redemptions",
         uniqueConstraints = {
-                @UniqueConstraint(name = "uk_promo_redemption_key", columnNames = "idempotency_key")
+                @UniqueConstraint(name = "uk_promo_redemption_key", columnNames = "idempotency_key"),
+                @UniqueConstraint(name = "uk_promo_redemption_booking", columnNames = "booking_id")
         }
 )
 public class PromoRedemption {
@@ -27,7 +28,7 @@ public class PromoRedemption {
     @Column(name = "idempotency_key", nullable = false, length = 120)
     private String idempotencyKey;
 
-    @Column(name = "booking_id", length = 120)
+    @Column(name = "booking_id", nullable = false, length = 120)
     private String bookingId;
 
     @Column(name = "promo_code", nullable = false, length = 50)
@@ -50,6 +51,12 @@ public class PromoRedemption {
 
     @Column(name = "redeemed_at", nullable = false)
     private Instant redeemedAt;
+
+    private boolean published;
+
+    public void markPublished() {
+        published = true;
+    }
 
     protected PromoRedemption() {
     }
