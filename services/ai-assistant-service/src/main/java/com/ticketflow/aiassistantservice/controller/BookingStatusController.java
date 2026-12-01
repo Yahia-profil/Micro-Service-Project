@@ -29,7 +29,7 @@ class BookingStatusController {
     BookingStatusController(ReadOnlyCatalogueBookingClient bookings,
                             @Value("${assistant.auth.issuer-uri}") String issuer,
                             @Value("${assistant.auth.audience}") String audience) {
-        this(bookings, JwtDecoders.fromIssuerLocation(issuer), audience);
+        this(bookings, JwtDecoders.<JwtDecoder>fromIssuerLocation(issuer), audience);
     }
 
     BookingStatusController(ReadOnlyCatalogueBookingClient bookings, JwtDecoder decoder, String audience) {
