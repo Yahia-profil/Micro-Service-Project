@@ -2,9 +2,10 @@ package com.ticketflow.ticketservice.service;
 
 import com.ticketflow.ticketservice.entities.Ticket;
 import com.ticketflow.ticketservice.events.BookingConfirmedEvent;
-import com.ticketflow.ticketservice.events.TicketEventPublisher;
 import com.ticketflow.ticketservice.events.TicketIssuedEvent;
+import com.ticketflow.ticketservice.exceptions.BookingCancelledException;
 import com.ticketflow.ticketservice.exceptions.TicketConflictException;
+import com.ticketflow.ticketservice.outbox.Outbox;
 import com.ticketflow.ticketservice.repos.TicketRepo;
 import com.ticketflow.ticketservice.signing.TicketPayload;
 import com.ticketflow.ticketservice.signing.TicketSigner;
@@ -19,9 +20,15 @@ import org.springframework.transaction.support.TransactionTemplate;
  * Handles {@code ticketflow.booking.confirmed} (BookingConfirmedListener and the local simulation call {@link #issue}).
  * <p>
  * Idempotent: the unique constraint on bookingId is the source of truth. A replay with the same
- * content returns the existing ticket and publishes nothing; a replay with another event or
- * customer is a conflict. Two concurrent deliveries of the same message also give ONE ticket:
- * the loser of the insert race reads the winner's ticket.
+ * content returns the existing ticket and writes nothing; a replay with another event or customer is
+ * a conflict. Two concurrent deliveries of the same message also give ONE ticket: the loser of the
+ * insert race reads the winner's ticket.
+ * <p>
+ * The {@code TicketIssued} message is written to the outbox in the SAME transaction as the ticket, so it
+ * is published (by OutboxRelay, retried until Kafka acknowledges it) if and only if the ticket exists.
+ * <p>
+ * A booking already cancelled gets no ticket; if the cancellation is recorded while the ticket is being
+ * issued, the ticket is revoked right after its commit (see {@link TicketRevoker}).
  */
 @Service
 public class TicketIssuer {
@@ -35,15 +42,17 @@ public class TicketIssuer {
     private final TicketRepo tickets;
     private final TicketSigner signer;
     private final TicketCodeGenerator codes;
-    private final TicketEventPublisher publisher;
+    private final TicketRevoker revoker;
+    private final Outbox outbox;
     private final TransactionTemplate tx;
 
-    public TicketIssuer(TicketRepo tickets, TicketSigner signer, TicketCodeGenerator codes,
-                        TicketEventPublisher publisher, TransactionTemplate tx) {
+    public TicketIssuer(TicketRepo tickets, TicketSigner signer, TicketCodeGenerator codes, TicketRevoker revoker,
+                        Outbox outbox, TransactionTemplate tx) {
         this.tickets = tickets;
         this.signer = signer;
         this.codes = codes;
-        this.publisher = publisher;
+        this.revoker = revoker;
+        this.outbox = outbox;
         this.tx = tx;
     }
 
@@ -54,9 +63,20 @@ public class TicketIssuer {
         }
         for (int attempt = 1; attempt <= MAX_CODE_ATTEMPTS; attempt++) {
             try {
-                Ticket created = tx.execute(status -> tickets.saveAndFlush(newTicket(event)));
-                // Published after the commit: a message never announces a ticket that was rolled back.
-                publisher.ticketIssued(TicketIssuedEvent.of(created));
+                Ticket created = tx.execute(status -> {
+                    if (revoker.isCancelled(event.bookingId())) {
+                        throw new BookingCancelledException(event.bookingId());
+                    }
+                    Ticket ticket = tickets.saveAndFlush(newTicket(event));
+                    TicketIssuedEvent issued = TicketIssuedEvent.of(ticket);
+                    outbox.enqueue(TicketIssuedEvent.TOPIC, ticket.getBookingId().toString(), issued.eventId(),
+                            issued.eventType(), issued);
+                    return ticket;
+                });
+                // Checked AFTER our commit: a cancellation committed meanwhile did not see our ticket.
+                if (revoker.isCancelled(event.bookingId())) {
+                    created = revoker.revokeIfIssued(event.bookingId()).orElse(created);
+                }
                 return new IssueResult(created, true);
             } catch (DataIntegrityViolationException duplicate) {
                 Optional<Ticket> winner = tickets.findByBookingId(event.bookingId());

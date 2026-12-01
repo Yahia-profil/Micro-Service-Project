@@ -1,6 +1,7 @@
 # Copy to application-local.yml (git-ignored) and run with --spring.profiles.active=local.
-# The "local" profile also enables POST /dev/booking-confirmed, which simulates a
-# ticketflow.booking.confirmed message without a broker or booking-service.
+# The "local" profile is a DEMO on a developer machine, never behind the Gateway: it enables
+# GET /api/tickets/** (returns a usable QR without any ownership check) and POST /dev/booking-confirmed,
+# /dev/booking-cancelled, which simulate the Kafka messages without a broker or booking-service.
 ticketflow:
   ticket:
     # Any random string of 32+ characters, the same in checkin-service. Example generator (PowerShell):

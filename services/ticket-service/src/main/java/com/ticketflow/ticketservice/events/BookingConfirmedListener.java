@@ -1,5 +1,6 @@
 package com.ticketflow.ticketservice.events;
 
+import com.ticketflow.ticketservice.exceptions.BookingCancelledException;
 import com.ticketflow.ticketservice.exceptions.TicketConflictException;
 import com.ticketflow.ticketservice.service.TicketIssuer;
 import com.ticketflow.ticketservice.service.TicketIssuer.IssueResult;
@@ -18,7 +19,7 @@ import tools.jackson.databind.json.JsonMapper;
  * Consumes {@code ticketflow.booking.confirmed} (group = spring.application.name) and issues the ticket.
  * <p>
  * A message that can never succeed (unreadable JSON, missing field, unknown type or version, same
- * bookingId with another event/customer) is logged and skipped: retrying it would only block the
+ * bookingId with another event/customer, booking already cancelled) is logged and skipped: retrying it would only block the
  * partition. Any other failure (database down...) is rethrown, so Spring Kafka's default error handler
  * retries it a bounded number of times. Replays are harmless: one ticket per bookingId.
  */
@@ -71,7 +72,7 @@ public class BookingConfirmedListener {
                         event.eventId(), result.ticket().getCode());
             }
             return Optional.of(result);
-        } catch (TicketConflictException e) {
+        } catch (TicketConflictException | BookingCancelledException e) {
             log.warn("Skipped {} message (eventId={}): {}", BookingConfirmedEvent.TOPIC, event.eventId(),
                     e.getMessage());
             return Optional.empty();

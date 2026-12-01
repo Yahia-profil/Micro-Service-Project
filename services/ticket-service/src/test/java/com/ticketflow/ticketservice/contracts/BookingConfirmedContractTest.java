@@ -3,15 +3,14 @@ package com.ticketflow.ticketservice.contracts;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.ticketflow.ticketservice.entities.Ticket;
+import com.ticketflow.ticketservice.events.BookingCancelledListener;
 import com.ticketflow.ticketservice.events.BookingConfirmedListener;
-import com.ticketflow.ticketservice.events.TicketEventPublisher;
 import com.ticketflow.ticketservice.events.TicketIssuedEvent;
 import com.ticketflow.ticketservice.repos.TicketRepo;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -20,6 +19,8 @@ import tools.jackson.databind.json.JsonMapper;
  * <ul>
  *   <li>consumer: a full {@code ticketflow.booking.confirmed} message, with fields ticket-service does not
  *       use, is accepted (payload PROPOSED until contracts/events/ticketflow.booking.confirmed.json exists);</li>
+ *   <li>consumer: a full {@code ticketflow.booking.cancelled} message is accepted whatever its payload
+ *       (ticket-service only reads the envelope's bookingId);</li>
  *   <li>producer: the JSON published on {@code ticketflow.ticket.issued} has the envelope's required fields.</li>
  * </ul>
  */
@@ -51,11 +52,23 @@ class BookingConfirmedContractTest {
     @Autowired
     TicketRepo tickets;
 
+    static final String BOOKING_CANCELLED = """
+            {
+              "eventId": "8a2d3f0b-4c6e-4d9f-a011-2b3c4d5e6f70",
+              "eventType": "BookingCancelled",
+              "eventVersion": 1,
+              "occurredAt": "2026-11-16T09:00:00Z",
+              "correlationId": "c-124",
+              "bookingId": 502,
+              "payload": { "bookingId": 502, "reason": "customer request", "previousStatus": "CONFIRMED" }
+            }
+            """;
+
     @Autowired
     JsonMapper json;
 
-    @MockitoBean
-    TicketEventPublisher publisher;
+    @Autowired
+    BookingCancelledListener cancellations;
 
     @Test
     void theFullBookingConfirmedMessageIsAcceptedAndUnknownFieldsAreIgnored() {
@@ -86,5 +99,11 @@ class BookingConfirmedContractTest {
                 .containsEntry("ticketCode", "TKT-AAAA-BBBB-CCCC")
                 .containsEntry("issuedAt", "2026-11-15T12:00:00Z")
                 .doesNotContainKey("qrPayload");
+    }
+
+    @Test
+    void theFullBookingCancelledMessageIsAccepted() {
+        assertThat(cancellations.handle(BOOKING_CANCELLED))
+                .hasValueSatisfying(result -> assertThat(result.bookingId()).isEqualTo(502L));
     }
 }

@@ -9,7 +9,11 @@ import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 import java.time.Instant;
 
-/** One ticket per booking: the unique constraint on booking_id makes a replayed message harmless. */
+/**
+ * One ticket per booking: the unique constraint on booking_id makes a replayed message harmless.
+ * A ticket whose booking was cancelled is kept but REVOKED ({@code revokedAt} set): it no longer opens
+ * the door (checkin-service learns the cancellation from ticketflow.booking.cancelled).
+ */
 @Entity
 @Table(name = "tickets", uniqueConstraints = {
         @UniqueConstraint(name = "uk_tickets_booking_id", columnNames = "booking_id"),
@@ -38,6 +42,8 @@ public class Ticket {
     @Column(nullable = false, updatable = false)
     private Instant issuedAt;
 
+    private Instant revokedAt;
+
     protected Ticket() { // required by JPA
     }
 
@@ -50,6 +56,15 @@ public class Ticket {
         this.issuedAt = issuedAt;
     }
 
+    /** Idempotent: the first revocation time is kept. */
+    public void revoke(Instant at) {
+        if (revokedAt == null) {
+            revokedAt = at;
+        }
+    }
+
+    public boolean isRevoked() { return revokedAt != null; }
+
     public Long getId() { return id; }
     public Long getBookingId() { return bookingId; }
     public Long getEventId() { return eventId; }
@@ -57,4 +72,5 @@ public class Ticket {
     public String getCode() { return code; }
     public String getQrPayload() { return qrPayload; }
     public Instant getIssuedAt() { return issuedAt; }
+    public Instant getRevokedAt() { return revokedAt; }
 }

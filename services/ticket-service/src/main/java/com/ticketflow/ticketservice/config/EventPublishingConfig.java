@@ -1,13 +1,13 @@
 package com.ticketflow.ticketservice.config;
 
-import com.ticketflow.ticketservice.events.TicketEventPublisher;
+import com.ticketflow.ticketservice.outbox.EventSender;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
-/** {@code ticketflow.events.publisher=log}: no broker, the message is logged (ids only, no qrPayload). */
+/** {@code ticketflow.events.publisher=log}: no broker, the outbox message is logged (ids only). */
 @Configuration
 class EventPublishingConfig {
 
@@ -15,9 +15,8 @@ class EventPublishingConfig {
 
     @Bean
     @ConditionalOnProperty(name = "ticketflow.events.publisher", havingValue = "log")
-    TicketEventPublisher loggingTicketEventPublisher() {
-        return event -> log.info("[{} v{}] bookingId={} eventId={} ticketCode={} messageId={}",
-                event.eventType(), event.eventVersion(), event.bookingId(), event.payload().eventId(),
-                event.payload().ticketCode(), event.eventId());
+    EventSender loggingEventSender() {
+        return event -> log.info("[{}] {} key={} eventId={}", event.getTopic(), event.getEventType(),
+                event.getMessageKey(), event.getEventId());
     }
 }

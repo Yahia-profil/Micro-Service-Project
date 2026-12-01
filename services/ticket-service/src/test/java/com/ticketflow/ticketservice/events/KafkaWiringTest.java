@@ -2,19 +2,20 @@ package com.ticketflow.ticketservice.events;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.ticketflow.ticketservice.outbox.EventSender;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 
-/** Default configuration (no ticketflow.events.publisher): messages go to Kafka. No broker is contacted. */
+/** Default configuration (no ticketflow.events.publisher): the outbox is sent to Kafka. No broker is contacted. */
 @SpringBootTest(properties = "ticketflow.events.publisher=kafka")
 class KafkaWiringTest {
 
     @Autowired
-    TicketEventPublisher publisher;
+    EventSender sender;
 
     @Test
-    void theKafkaPublisherIsUsedByDefault() {
-        assertThat(publisher).isInstanceOf(KafkaTicketEventPublisher.class);
+    void theKafkaSenderIsUsedByDefault() {
+        assertThat(sender.getClass().getSimpleName()).isEqualTo("KafkaEventSender");
     }
 }

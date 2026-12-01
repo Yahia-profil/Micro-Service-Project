@@ -1,18 +1,16 @@
 package com.ticketflow.ticketservice.events;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.times;
-import static org.mockito.Mockito.verify;
 
+import com.ticketflow.ticketservice.outbox.OutboxRepo;
+import com.ticketflow.ticketservice.repos.BookingCancellationRepo;
 import com.ticketflow.ticketservice.repos.TicketRepo;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
-/** What the Kafka listener does with each kind of message (called directly, no broker needed). */
+/** What the Kafka listeners do with each kind of message (called directly, no broker needed). */
 @SpringBootTest
 class BookingConfirmedListenerTest {
 
@@ -20,13 +18,21 @@ class BookingConfirmedListenerTest {
     BookingConfirmedListener listener;
 
     @Autowired
+    BookingCancelledListener cancellations;
+
+    @Autowired
     TicketRepo tickets;
 
-    @MockitoBean
-    TicketEventPublisher publisher;
+    @Autowired
+    BookingCancellationRepo cancelled;
+
+    @Autowired
+    OutboxRepo outbox;
 
     @BeforeEach
     void clean() {
+        outbox.deleteAll();
+        cancelled.deleteAll();
         tickets.deleteAll();
     }
 
@@ -43,13 +49,18 @@ class BookingConfirmedListenerTest {
                 bookingId, eventId, customerId);
     }
 
+    static String cancelledMessage(long bookingId) {
+        return message("99999999-9999-9999-9999-%012d".formatted(bookingId), "BookingCancelled", 1,
+                bookingId, 7, 42);
+    }
+
     @Test
     void aBookingConfirmedMessageIssuesOneTicketAndAnnouncesIt() {
         assertThat(listener.handle(confirmed(10, 7, 42)))
                 .hasValueSatisfying(result -> assertThat(result.created()).isTrue());
 
         assertThat(tickets.findByBookingId(10L)).isPresent();
-        verify(publisher, times(1)).ticketIssued(any());
+        assertThat(outbox.count()).isEqualTo(1);
     }
 
     @Test
@@ -61,7 +72,7 @@ class BookingConfirmedListenerTest {
         listener.handle(message("22222222-2222-2222-2222-222222222222", "BookingConfirmed", 1, 11, 7, 42));
 
         assertThat(tickets.count()).isEqualTo(1);
-        verify(publisher, times(1)).ticketIssued(any());
+        assertThat(outbox.count()).isEqualTo(1);
     }
 
     @Test
@@ -78,6 +89,37 @@ class BookingConfirmedListenerTest {
 
         assertThat(tickets.count()).isEqualTo(1);
         assertThat(tickets.findByBookingId(12L)).get().extracting(t -> t.getEventId()).isEqualTo(7L);
-        verify(publisher, times(1)).ticketIssued(any());
+        assertThat(outbox.count()).isEqualTo(1);
+    }
+
+    @Test
+    void aCancellationRevokesTheIssuedTicket() {
+        listener.handle(confirmed(15, 7, 42));
+
+        assertThat(cancellations.handle(cancelledMessage(15)))
+                .hasValueSatisfying(result -> assertThat(result.revokedTicket()).isPresent());
+
+        assertThat(tickets.findByBookingId(15L)).get().extracting(t -> t.isRevoked()).isEqualTo(true);
+    }
+
+    @Test
+    void aConfirmationReadAfterTheCancellationIsSkippedAndIssuesNothing() {
+        assertThat(cancellations.handle(cancelledMessage(16))).isPresent();
+
+        assertThat(listener.handle(confirmed(16, 7, 42))).isEmpty();
+
+        assertThat(tickets.findByBookingId(16L)).isEmpty();
+        assertThat(outbox.count()).isZero();
+    }
+
+    @Test
+    void cancellationMessagesThatCanNeverSucceedAreSkipped() {
+        assertThat(cancellations.handle("not json")).isEmpty();
+        assertThat(cancellations.handle("{\"eventType\":\"BookingCancelled\"}")).isEmpty();
+        assertThat(cancellations.handle(
+                message("55555555-5555-5555-5555-555555555555", "BookingCancelled", 2, 17, 7, 42))).isEmpty();
+        assertThat(cancellations.handle(confirmed(17, 7, 42))).isEmpty(); // wrong type on this topic
+
+        assertThat(cancelled.count()).isZero();
     }
 }
