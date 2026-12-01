@@ -11,6 +11,7 @@ import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.UUID;
 
 /**
  * One reservation. The seat count is only held here for the duration of the payment:
@@ -43,6 +44,9 @@ public class Booking {
     @Column(nullable = false, precision = 12, scale = 2)
     private BigDecimal totalAmount;
 
+    @Column(length = 50)
+    private String promoCode;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 32)
     private BookingStatus status;
@@ -58,6 +62,23 @@ public class Booking {
     private Instant expiresAt;
 
     private Instant updatedAt;
+
+    private UUID seatHoldId;
+    private boolean seatReleasePending;
+
+    public UUID startSeatHold() {
+        seatHoldId = UUID.randomUUID();
+        return seatHoldId;
+    }
+
+    public UUID getSeatHoldId() {
+        return seatHoldId;
+    }
+
+    public void requestSeatRelease() {
+        seatReleasePending = seatHoldId != null;
+    }
+
 
     protected Booking() {
         // for JPA
@@ -133,6 +154,15 @@ public class Booking {
 
     public BigDecimal getTotalAmount() {
         return totalAmount;
+    }
+
+    public String getPromoCode() {
+        return promoCode;
+    }
+
+    public void applyPricing(String promoCode, BigDecimal totalAmount) {
+        this.promoCode = promoCode;
+        this.totalAmount = totalAmount;
     }
 
     public BookingStatus getStatus() {

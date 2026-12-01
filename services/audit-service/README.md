@@ -8,18 +8,23 @@
 - **Depends on:** Config Server (8888), Eureka (8761), Kafka (9092)
 
 ## Endpoints
-To be filled while the service is built. The contract lives in
-`contracts/openapi/audit-service.yaml` and is merged before the code.
+`GET /api/audit?entityType=payment&entityId=42&limit=10` returns traces newest first.
+Filters are optional and the limit defaults to 50 (maximum 200).
+See `contracts/openapi/audit-service.yaml`.
 
 ## Kafka
-Naming, partitions, keys and consumer group are defined in
-`docs/equipe/02-kafka-et-topics.md`. This service uses `audit-service` as its group id.
+Consumes versioned domain events on `ticketflow.*` with group `audit-service`.
+The compacted booking status snapshot and Kafka tombstones are skipped.
+The database enforces uniqueness of `eventId`. After two retries, unprocessable
+messages are logged by topic, partition and offset for manual replay.
+Standalone H2 is in memory by default. Compose persists audit rows across restarts
+so the deduplication state survives alongside the Kafka offsets.
 
 ## Run
 Start Config Server, Eureka and Kafka first, then:
 
 ```powershell
-docker compose -f infra/docker-compose.yml up -d kafka
+docker compose -f infra/docker-compose.yml up kafka-init
 .\mvnw.cmd -pl services/audit-service -am spring-boot:run
 ```
 

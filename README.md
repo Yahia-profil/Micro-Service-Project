@@ -31,9 +31,11 @@ bookings, unreliable payment providers, and asynchronous notifications.
 | `discovery-server` | Service registry | Eureka | Done |
 | `config-server` | Centralized configuration | Spring Cloud Config | Done |
 | `booking-service` | Booking lifecycle, holds, audit trail | Spring Web, JPA, OpenFeign, Resilience4J | Done |
-| `payment-service` | Simulated payment provider (random failures) | Resilience4J | Planned |
+| `payment-service` | Simulated payment, idempotency and Kafka events (8084) | Spring Web, JPA, Kafka | Implemented |
+| `audit-service` | Queryable, deduplicated Kafka event history (8092) | Spring Web, JPA, Kafka | Implemented |
+| `pricing-service` | Promotion quotes and redemption (8090) | Spring Web, JPA, Kafka | Implemented |
 | `notification-service` | Confirmation emails/SMS | Kafka consumer | Planned |
-| `ai-assistant-service` | Natural-language search, recommendations | Spring AI | Later |
+| `ai-assistant-service` | Read-only catalogue assistant with a stub provider (8093) | Spring Web | Implemented |
 
 ## Roadmap
 

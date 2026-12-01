@@ -25,7 +25,7 @@ class PricingControllerRegressionTest {
 
     @Test
     void createPromoShouldReturnForbiddenWhenPublicCreationDisabled() {
-        PricingController controller = new PricingController(pricingService, false, "");
+        PricingController controller = new PricingController(pricingService, "", "");
         PromoCodeRequest request = new PromoCodeRequest(
                 "NEW10",
                 new BigDecimal("10.00"),
@@ -36,7 +36,7 @@ class PricingControllerRegressionTest {
 
         ResponseStatusException ex = assertThrows(
                 ResponseStatusException.class,
-                () -> controller.createPromo(request)
+                () -> controller.createPromo(null, request)
         );
 
         assertEquals(HttpStatus.FORBIDDEN, ex.getStatusCode());

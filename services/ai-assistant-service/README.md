@@ -8,8 +8,13 @@
 - **Depends on:** Config Server (8888), Eureka (8761), Kafka (9092)
 
 ## Endpoints
-To be filled while the service is built. The contract lives in
-`contracts/openapi/ai-assistant-service.yaml` and is merged before the code.
+`POST /api/assistant/ask` answers questions about the public catalogue.
+`GET /api/assistant/bookings/{bookingId}/status` returns the status to the owner.
+Enable it with `ASSISTANT_ENABLED=true`, `ASSISTANT_BOOKING_LOOKUP_ENABLED=true`,
+`ASSISTANT_AUTH_ISSUER_URI` and `ASSISTANT_AUTH_AUDIENCE`. Clients must present
+a bearer token from the configured issuer, with the configured audience and
+a numeric `customer_id` assigned by the issuer. Booking data never goes to the
+LLM. See `contracts/openapi/ai-assistant-service.yaml`.
 
 ## Kafka
 Naming, partitions, keys and consumer group are defined in

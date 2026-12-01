@@ -1,8 +1,10 @@
 package com.ticketflow.bookingservice.dto;
 
 import jakarta.validation.constraints.DecimalMin;
+import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
 
 /**
@@ -14,7 +16,11 @@ public record BookingRequest(
         @NotNull Long customerId,
         @Min(value = 1, message = "quantity must be at least 1")
         int quantity,
-        @NotNull @DecimalMin(value = "0", message = "unitPrice must be positive")
+        @NotNull @DecimalMin("0.01") @Digits(integer = 10, fraction = 2)
         BigDecimal unitPrice,
-        String idempotencyKey) {
+        @Size(max = 64) String idempotencyKey,
+        @Size(max = 50) String promoCode) {
+    public BookingRequest(Long eventId, Long customerId, int quantity, BigDecimal unitPrice, String idempotencyKey) {
+        this(eventId, customerId, quantity, unitPrice, idempotencyKey, null);
+    }
 }

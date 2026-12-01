@@ -3,6 +3,7 @@ package com.ticketflow.bookingservice.exceptions;
 import feign.FeignException;
 import feign.RetryableException;
 import io.github.resilience4j.circuitbreaker.CallNotPermittedException;
+import org.springframework.cloud.client.circuitbreaker.NoFallbackAvailableException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
@@ -34,9 +35,25 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).build();
     }
 
+    @ExceptionHandler(NoFallbackAvailableException.class)
+    ResponseEntity<?> remoteCircuitFailure(NoFallbackAvailableException exception) {
+        if (exception.getCause() instanceof FeignException.NotFound) {
+            return remoteNotFound();
+        }
+        if (exception.getCause() instanceof FeignException.Conflict) {
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(remoteConflict());
+        }
+        return remoteUnavailable();
+    }
+
     @ExceptionHandler({InvalidBookingStateException.class, IdempotencyConflictException.class})
     ProblemDetail handleConflict(RuntimeException ex) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, ex.getMessage());
+    }
+
+    @ExceptionHandler(FeignException.Conflict.class)
+    ProblemDetail remoteConflict() {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, "The event cannot fulfill the seat hold");
     }
 
     @ExceptionHandler(IllegalArgumentException.class)

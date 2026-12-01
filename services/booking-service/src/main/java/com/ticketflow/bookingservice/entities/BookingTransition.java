@@ -10,6 +10,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Index;
 import jakarta.persistence.Table;
 import java.time.Instant;
+import java.util.UUID;
 
 /**
  * Audit trail of one status change (rule of management 3: every change leaves a trace
@@ -40,6 +41,11 @@ public class BookingTransition {
 
     @Column(nullable = false, updatable = false)
     private Instant at;
+
+    @Column(nullable = false, updatable = false)
+    private UUID eventId = UUID.randomUUID();
+
+    private boolean published;
 
     protected BookingTransition() {
         // for JPA
@@ -76,5 +82,13 @@ public class BookingTransition {
 
     public Instant getAt() {
         return at;
+    }
+
+    public UUID getEventId() {
+        return eventId;
+    }
+
+    public void markPublished() {
+        published = true;
     }
 }

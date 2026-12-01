@@ -8,15 +8,15 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 import java.math.BigDecimal;
 import java.time.Instant;
 
 /**
  * Catalogue entry owned by event-service.
  *
- * <p>event-service is the single writer of the capacity: the reserved seats live here and
- * are updated with atomic statements, which is what booking-service will call through
- * OpenFeign in the next step.</p>
+ * <p>event-service is the single writer of capacity. Managed holds participate in the
+ * same capacity counter as the legacy reserve endpoint.</p>
  */
 @Entity
 @Table(name = "events")
@@ -56,6 +56,17 @@ public class Event {
 
     @Column(nullable = false)
     private int reservedCapacity;
+
+    @Column(nullable = false)
+    private int managedCapacity;
+
+    @Version
+    private long version;
+
+    public void adjustManagedSeats(int quantity) {
+        reservedCapacity += quantity;
+        managedCapacity += quantity;
+    }
 
     @Column(nullable = false, precision = 12, scale = 2)
     private BigDecimal ticketPrice;

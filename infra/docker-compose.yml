@@ -1,3 +1,16 @@
+x-kafka-service: &kafka-service
+  depends_on:
+    config-server:
+      condition: service_healthy
+    discovery-server:
+      condition: service_started
+    kafka-init:
+      condition: service_completed_successfully
+  environment: &kafka-service-env
+    CONFIG_SERVER_URL: http://config-server:8888
+    EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://discovery-server:8761/eureka/
+    KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+
 services:
   kafka:
     image: apache/kafka:4.0.0
@@ -29,6 +42,15 @@ services:
       retries: 6
       start_period: 30s
 
+  kafka-init:
+    image: apache/kafka:4.0.0
+    entrypoint: ["/bin/sh", "-ec", "tr -d '\\r' < /opt/ticketflow/kafka-init.sh | /bin/sh"]
+    volumes:
+      - ./kafka-init.sh:/opt/ticketflow/kafka-init.sh:ro
+    depends_on:
+      kafka:
+        condition: service_healthy
+
   config-server:
     build:
       context: ..
@@ -37,7 +59,16 @@ services:
     ports:
       - "8888:8888"
     environment:
+      SPRING_PROFILES_ACTIVE: ${CONFIG_SERVER_PROFILE:-native}
+      SPRING_CLOUD_CONFIG_SERVER_NATIVE_SEARCH_LOCATIONS: file:/config-local/
       CONFIG_GIT_URI: ${CONFIG_GIT_URI:-https://github.com/Yahia-profil/ticketflow-config.git}
+    volumes:
+      - ./config:/config-local:ro
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8888"]
+      interval: 3s
+      timeout: 2s
+      retries: 30
 
   discovery-server:
     build:
@@ -55,40 +86,63 @@ services:
     ports:
       - "8081:8081"
     environment:
-      SPRING_CONFIG_IMPORT: "configserver:http://config-server:8888"
+      CONFIG_SERVER_URL: http://config-server:8888
       EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://discovery-server:8761/eureka/
     depends_on:
-      - config-server
-      - discovery-server
+      config-server:
+        condition: service_healthy
+      discovery-server:
+        condition: service_started
 
   event-service:
     build:
       context: ..
       dockerfile: services/event-service/Dockerfile
     container_name: event-service
+    volumes:
+      - event-data:/data
     ports:
-      - "8082:8082"
+      - "127.0.0.1:8082:8082"
     environment:
-      SPRING_CONFIG_IMPORT: "configserver:http://config-server:8888"
+      SPRING_DATASOURCE_URL: jdbc:h2:file:/data/ticketflow
+      SPRING_JPA_HIBERNATE_DDL_AUTO: update
+      CONFIG_SERVER_URL: http://config-server:8888
       EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://discovery-server:8761/eureka/
     depends_on:
-      - config-server
-      - discovery-server
+      config-server:
+        condition: service_healthy
+      discovery-server:
+        condition: service_started
 
   booking-service:
     build:
       context: ..
       dockerfile: services/booking-service/Dockerfile
     container_name: booking-service
+    volumes:
+      - booking-data:/data
     ports:
       - "8083:8083"
     environment:
-      SPRING_CONFIG_IMPORT: "configserver:http://config-server:8888"
+      SPRING_DATASOURCE_URL: jdbc:h2:file:/data/ticketflow
+      SPRING_JPA_HIBERNATE_DDL_AUTO: update
+      CONFIG_SERVER_URL: http://config-server:8888
       EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://discovery-server:8761/eureka/
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      PAYMENT_MODE: ${PAYMENT_MODE:-local}
+      PRICING_REDEMPTION_TOKEN: ${PRICING_REDEMPTION_TOKEN:-}
+      TICKETFLOW_BOOKING_HOLD_DURATION: ${BOOKING_HOLD_DURATION:-PT15M}
+      TICKETFLOW_BOOKING_SWEEP_INTERVAL: ${BOOKING_SWEEP_INTERVAL:-60000}
+      TICKETFLOW_BOOKING_PUBLISHER_ENABLED: ${BOOKING_EVENTS_ENABLED:-false}
     depends_on:
-      - config-server
-      - discovery-server
-      - event-service
+      config-server:
+        condition: service_healthy
+      discovery-server:
+        condition: service_started
+      event-service:
+        condition: service_started
+      kafka-init:
+        condition: service_completed_successfully
 
   api-gateway:
     build:
@@ -96,16 +150,159 @@ services:
       dockerfile: services/api-gateway/Dockerfile
     container_name: api-gateway
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     environment:
-      SPRING_CONFIG_IMPORT: "configserver:http://config-server:8888"
+      CONFIG_SERVER_URL: http://config-server:8888
       EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://discovery-server:8761/eureka/
+      TICKETFLOW_GATEWAY_DEMO_ROUTES_ENABLED: ${GATEWAY_DEMO_ROUTES_ENABLED:-false}
     depends_on:
-      - config-server
-      - discovery-server
-      - customer-service
-      - event-service
-      - booking-service
+      config-server:
+        condition: service_healthy
+      discovery-server:
+        condition: service_started
+      customer-service:
+        condition: service_started
+      event-service:
+        condition: service_started
+      booking-service:
+        condition: service_started
+
+  payment-service:
+    profiles: [full]
+    <<: *kafka-service
+    build:
+      context: ..
+      dockerfile: services/payment-service/Dockerfile
+    volumes:
+      - payment-data:/data
+    environment:
+      <<: *kafka-service-env
+      SERVER_PORT: 8084
+      SPRING_DATASOURCE_URL: jdbc:h2:file:/data/ticketflow
+      SPRING_JPA_HIBERNATE_DDL_AUTO: update
+    ports:
+      - "127.0.0.1:8084:8084"
+
+  audit-service:
+    profiles: [full]
+    <<: *kafka-service
+    build:
+      context: ..
+      dockerfile: services/audit-service/Dockerfile
+    volumes:
+      - audit-data:/data
+    environment:
+      <<: *kafka-service-env
+      SERVER_PORT: 8092
+      SPRING_DATASOURCE_URL: jdbc:h2:file:/data/ticketflow
+      SPRING_JPA_HIBERNATE_DDL_AUTO: update
+    ports:
+      - "127.0.0.1:8092:8092"
+
+  notification-service:
+    profiles: [full, stubs]
+    <<: *kafka-service
+    build:
+      context: ..
+      dockerfile: services/notification-service/Dockerfile
+    environment:
+      <<: *kafka-service-env
+      SERVER_PORT: 8085
+
+  ticket-service:
+    profiles: [admission]
+    <<: *kafka-service
+    volumes:
+      - ticket-data:/data
+    build:
+      context: ..
+      dockerfile: services/ticket-service/Dockerfile
+    environment:
+      <<: *kafka-service-env
+      SERVER_PORT: 8086
+      TICKET_HMAC_SECRET: ${TICKET_HMAC_SECRET:-}
+
+  checkin-service:
+    profiles: [admission]
+    <<: *kafka-service
+    volumes:
+      - checkin-data:/data
+    build:
+      context: ..
+      dockerfile: services/checkin-service/Dockerfile
+    environment:
+      <<: *kafka-service-env
+      SERVER_PORT: 8087
+      TICKET_HMAC_SECRET: ${TICKET_HMAC_SECRET:-}
+      TICKETFLOW_INSTANCE_ID: compose
+
+  invoice-service:
+    profiles: [full, stubs]
+    <<: *kafka-service
+    build:
+      context: ..
+      dockerfile: services/invoice-service/Dockerfile
+    environment:
+      <<: *kafka-service-env
+      SERVER_PORT: 8088
+
+  waitlist-service:
+    profiles: [full, stubs]
+    <<: *kafka-service
+    build:
+      context: ..
+      dockerfile: services/waitlist-service/Dockerfile
+    environment:
+      <<: *kafka-service-env
+      SERVER_PORT: 8089
+
+  pricing-service:
+    profiles: [full, stubs]
+    <<: *kafka-service
+    volumes:
+      - pricing-data:/data
+    build:
+      context: ..
+      dockerfile: services/pricing-service/Dockerfile
+    environment:
+      <<: *kafka-service-env
+      SERVER_PORT: 8090
+      PRICING_ADMIN_TOKEN: ${PRICING_ADMIN_TOKEN:-}
+      SPRING_DATASOURCE_URL: jdbc:h2:file:/data/ticketflow
+      SPRING_JPA_HIBERNATE_DDL_AUTO: update
+      PRICING_REDEMPTION_TOKEN: ${PRICING_REDEMPTION_TOKEN:-}
+
+  reporting-service:
+    profiles: [full, stubs]
+    <<: *kafka-service
+    build:
+      context: ..
+      dockerfile: services/reporting-service/Dockerfile
+    environment:
+      <<: *kafka-service-env
+      SERVER_PORT: 8091
+
+  ai-assistant-service:
+    profiles: [full, stubs]
+    <<: *kafka-service
+    build:
+      context: ..
+      dockerfile: services/ai-assistant-service/Dockerfile
+    environment:
+      <<: *kafka-service-env
+      SERVER_PORT: 8093
+      ASSISTANT_ENABLED: ${ASSISTANT_ENABLED:-false}
+      ASSISTANT_BOOKING_LOOKUP_ENABLED: ${ASSISTANT_BOOKING_LOOKUP_ENABLED:-false}
+      ASSISTANT_AUTH_ISSUER_URI: ${ASSISTANT_AUTH_ISSUER_URI:-}
+      ASSISTANT_AUTH_AUDIENCE: ${ASSISTANT_AUTH_AUDIENCE:-}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
 
 volumes:
   kafka-data:
+  event-data:
+  booking-data:
+  payment-data:
+  audit-data:
+  pricing-data:
+  ticket-data:
+  checkin-data:

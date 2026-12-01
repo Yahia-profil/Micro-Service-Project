@@ -25,25 +25,27 @@ import org.springframework.web.server.ResponseStatusException;
 public class PricingController {
 
     private final PricingService pricingService;
-    private final boolean promoCreationEnabled;
+    private final String adminToken;
     private final String redemptionToken;
 
     public PricingController(
             PricingService pricingService,
-            @Value("${pricing.admin.promo-creation-enabled:false}") boolean promoCreationEnabled,
+            @Value("${PRICING_ADMIN_TOKEN:}") String adminToken,
             @Value("${PRICING_REDEMPTION_TOKEN:}") String redemptionToken
     ) {
         this.pricingService = pricingService;
-        this.promoCreationEnabled = promoCreationEnabled;
+        this.adminToken = adminToken;
         this.redemptionToken = redemptionToken;
     }
 
     @PostMapping("/api/pricing/promos")
-    public ResponseEntity<PromoCodeResponse> createPromo(@Valid @RequestBody PromoCodeRequest request) {
-        if (!promoCreationEnabled) {
+    public ResponseEntity<PromoCodeResponse> createPromo(
+            @RequestHeader(value = "X-Pricing-Admin-Token", required = false) String token,
+            @Valid @RequestBody PromoCodeRequest request) {
+        if (!authorized(adminToken, token)) {
             throw new ResponseStatusException(
                     HttpStatus.FORBIDDEN,
-                    "Public promo creation is disabled until server-side authentication is configured"
+                    "A valid promotion administration token is required"
             );
         }
         PromoCodeResponse created = pricingService.createPromo(request);
@@ -63,10 +65,14 @@ public class PricingController {
     @PostMapping("/internal/pricing/promos/redeem")
     public RedeemPromoResponse redeemPromo(@RequestHeader(value = "X-Pricing-Token", required = false) String token,
                                           @Valid @RequestBody RedeemPromoRequest request) {
-        if (redemptionToken.length() < 32 || token == null || !MessageDigest.isEqual(
-                redemptionToken.getBytes(StandardCharsets.UTF_8), token.getBytes(StandardCharsets.UTF_8))) {
+        if (!authorized(redemptionToken, token)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "An authorized booking service is required");
         }
         return pricingService.redeemPromo(request);
+    }
+
+    private static boolean authorized(String expected, String provided) {
+        return expected.length() >= 32 && provided != null && MessageDigest.isEqual(
+                expected.getBytes(StandardCharsets.UTF_8), provided.getBytes(StandardCharsets.UTF_8));
     }
 }

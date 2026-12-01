@@ -2,8 +2,15 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, develop]
   pull_request:
+  workflow_dispatch:
+    inputs:
+      module:
+        description: Maven module to verify
+        type: choice
+        default: all
+        options: [all, payment-service, audit-service, booking-service]
 
 jobs:
   build:
@@ -15,5 +22,11 @@ jobs:
           distribution: temurin
           java-version: 21
           cache: maven
-      - name: Build and test
+      - name: Build and test all modules
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.module == 'all' }}
         run: ./mvnw -B -ntp verify
+      - name: Build and test requested module
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.module != 'all' }}
+        env:
+          MODULE: ${{ inputs.module }}
+        run: ./mvnw -B -ntp -pl "services/$MODULE" -am verify
