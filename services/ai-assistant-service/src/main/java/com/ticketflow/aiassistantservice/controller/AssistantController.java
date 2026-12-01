@@ -24,6 +24,10 @@ public class AssistantController {
         return ResponseEntity.ok(assistantService.ask(request));
     }
 
+    /**
+     * Le webhook Telegram passe par le même assistant limité au catalogue public
+     * tant que l'identité du demandeur et la propriété de la réservation ne sont pas vérifiées.
+     */
     @PostMapping("/api/telegram/webhook")
     public ResponseEntity<AskResponse> telegramWebhook(@RequestBody TelegramUpdate update) {
         if (update == null || update.message() == null || update.message().text() == null

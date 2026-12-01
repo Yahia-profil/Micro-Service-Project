@@ -1,6 +1,10 @@
 package com.ticketflow.aiassistantservice;
 
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -8,10 +12,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.ticketflow.aiassistantservice.client.ReadOnlyCatalogueBookingClient;
-import com.ticketflow.aiassistantservice.dto.BookingSummary;
+import com.ticketflow.aiassistantservice.dto.EventPageResponse;
 import com.ticketflow.aiassistantservice.dto.EventSummary;
 import java.util.List;
-import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -34,8 +37,15 @@ class EnabledAssistantControllerTest {
 
     @Test
     void shouldAnswerCatalogueQuestionInReadOnlyMode() throws Exception {
-        when(readOnlyClient.searchEvents()).thenReturn(
-                List.of(new EventSummary(1L, "Jazz Night", "Casablanca", 45))
+        when(readOnlyClient.fetchEventsPage(0, 20)).thenReturn(
+                new EventPageResponse(
+                        List.of(new EventSummary(1L, "Jazz Night", "Casablanca", 45)),
+                        0,
+                        20,
+                        1L,
+                        1,
+                        true
+                )
         );
 
         mockMvc.perform(post("/api/assistant/ask")
@@ -50,9 +60,16 @@ class EnabledAssistantControllerTest {
     }
 
     @Test
-    void shouldAnswerBookingStatusQuestionInReadOnlyMode() throws Exception {
-        when(readOnlyClient.findBookingById(12L)).thenReturn(
-                Optional.of(new BookingSummary(12L, "CONFIRMED", 1L, 2))
+    void shouldNotExposePrivateBookingDetailsAndStayRestrictedToPublicCatalogue() throws Exception {
+        when(readOnlyClient.fetchEventsPage(0, 20)).thenReturn(
+                new EventPageResponse(
+                        List.of(new EventSummary(1L, "Jazz Night", "Casablanca", 45)),
+                        0,
+                        20,
+                        1L,
+                        1,
+                        true
+                )
         );
 
         mockMvc.perform(post("/api/assistant/ask")
@@ -63,7 +80,9 @@ class EnabledAssistantControllerTest {
                                 }
                                 """))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.answer", containsString("CONFIRMED")));
+                .andExpect(jsonPath("$.answer", not(containsString("CONFIRMED"))));
+
+        verify(readOnlyClient, never()).findBookingById(any());
     }
 
     @Test
@@ -82,9 +101,16 @@ class EnabledAssistantControllerTest {
     }
 
     @Test
-    void shouldHandleTelegramWebhookMessage() throws Exception {
-        when(readOnlyClient.searchEvents()).thenReturn(
-                List.of(new EventSummary(2L, "Tech Summit", "Rabat", 100))
+    void shouldHandleTelegramWebhookMessageInPublicCatalogueMode() throws Exception {
+        when(readOnlyClient.fetchEventsPage(0, 20)).thenReturn(
+                new EventPageResponse(
+                        List.of(new EventSummary(2L, "Tech Summit", "Rabat", 100)),
+                        0,
+                        20,
+                        1L,
+                        1,
+                        true
+                )
         );
 
         mockMvc.perform(post("/api/telegram/webhook")
@@ -99,5 +125,7 @@ class EnabledAssistantControllerTest {
                                 """))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.answer", containsString("Tech Summit")));
+
+        verify(readOnlyClient, never()).findBookingById(any());
     }
 }

@@ -4,6 +4,8 @@ import com.ticketflow.pricingservice.dto.PromoCodeRequest;
 import com.ticketflow.pricingservice.dto.PromoCodeResponse;
 import com.ticketflow.pricingservice.dto.QuoteRequest;
 import com.ticketflow.pricingservice.dto.QuoteResponse;
+import com.ticketflow.pricingservice.dto.RedeemPromoRequest;
+import com.ticketflow.pricingservice.dto.RedeemPromoResponse;
 import com.ticketflow.pricingservice.service.PricingService;
 import jakarta.validation.Valid;
 import java.util.List;
@@ -13,7 +15,6 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
@@ -23,23 +24,23 @@ import org.springframework.web.server.ResponseStatusException;
 public class PricingController {
 
     private final PricingService pricingService;
-    private final String expectedAdminRole;
+    private final boolean promoCreationEnabled;
 
     public PricingController(
             PricingService pricingService,
-            @Value("${pricing.admin.role-header-value:ADMIN}") String expectedAdminRole
+            @Value("${pricing.admin.promo-creation-enabled:false}") boolean promoCreationEnabled
     ) {
         this.pricingService = pricingService;
-        this.expectedAdminRole = expectedAdminRole;
+        this.promoCreationEnabled = promoCreationEnabled;
     }
 
     @PostMapping("/promos")
-    public ResponseEntity<PromoCodeResponse> createPromo(
-            @RequestHeader(value = "X-Admin-Role", required = false) String adminRole,
-            @Valid @RequestBody PromoCodeRequest request
-    ) {
-        if (adminRole == null || !expectedAdminRole.equalsIgnoreCase(adminRole.trim())) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Admin role required to create promo codes");
+    public ResponseEntity<PromoCodeResponse> createPromo(@Valid @RequestBody PromoCodeRequest request) {
+        if (!promoCreationEnabled) {
+            throw new ResponseStatusException(
+                    HttpStatus.FORBIDDEN,
+                    "Public promo creation is disabled until server-side authentication is configured"
+            );
         }
         PromoCodeResponse created = pricingService.createPromo(request);
         return ResponseEntity.status(HttpStatus.CREATED).body(created);
@@ -53,5 +54,10 @@ public class PricingController {
     @PostMapping("/quote")
     public QuoteResponse quote(@Valid @RequestBody QuoteRequest request) {
         return pricingService.calculateQuote(request);
+    }
+
+    @PostMapping("/promos/redeem")
+    public RedeemPromoResponse redeemPromo(@Valid @RequestBody RedeemPromoRequest request) {
+        return pricingService.redeemPromo(request);
     }
 }
