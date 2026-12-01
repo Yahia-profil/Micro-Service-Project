@@ -155,6 +155,7 @@ services:
       CONFIG_SERVER_URL: http://config-server:8888
       EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://discovery-server:8761/eureka/
       TICKETFLOW_GATEWAY_DEMO_ROUTES_ENABLED: ${GATEWAY_DEMO_ROUTES_ENABLED:-false}
+      TICKETFLOW_ADMISSION_PROFILE: ${ADMISSION_PROFILE:-}
     depends_on:
       config-server:
         condition: service_healthy
@@ -220,6 +221,9 @@ services:
     environment:
       <<: *kafka-service-env
       SERVER_PORT: 8086
+      SPRING_PROFILES_ACTIVE: ${ADMISSION_PROFILE:-}
+      TICKETFLOW_AUTH_ISSUER_URI: ${TICKETFLOW_AUTH_ISSUER_URI:-}
+      TICKETFLOW_AUTH_AUDIENCE: ${TICKETFLOW_AUTH_AUDIENCE:-}
       TICKET_HMAC_SECRET: ${TICKET_HMAC_SECRET:-}
 
   checkin-service:
@@ -233,6 +237,9 @@ services:
     environment:
       <<: *kafka-service-env
       SERVER_PORT: 8087
+      SPRING_PROFILES_ACTIVE: ${ADMISSION_PROFILE:-}
+      TICKETFLOW_AUTH_ISSUER_URI: ${TICKETFLOW_AUTH_ISSUER_URI:-}
+      TICKETFLOW_AUTH_AUDIENCE: ${TICKETFLOW_AUTH_AUDIENCE:-}
       TICKET_HMAC_SECRET: ${TICKET_HMAC_SECRET:-}
       TICKETFLOW_INSTANCE_ID: compose
 

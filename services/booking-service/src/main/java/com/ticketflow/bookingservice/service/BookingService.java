@@ -127,32 +127,75 @@ public class BookingService {
         eventClient.reserveHold(booking.getEventId(), holdId,
                 new EventClient.Hold(booking.getQuantity(), booking.getExpiresAt(), booking.getUnitPrice()));
         if (promoCode != null) {
-            booking.applyPricing(promoCode, redeemPromo(booking, promoCode));
+            resolvePromotion(booking, promoCode);
         }
         trace(booking, null, BookingStatus.PENDING_PAYMENT, "Booking created, seats held", now);
         return new CreateResult(booking, false);
     }
 
-    private BigDecimal redeemPromo(Booking booking, String promoCode) {
+    private void resolvePromotion(Booking booking, String promoCode) {
         BigDecimal subtotal = booking.getTotalAmount();
         if (pricingToken.length() < 32) {
-            return subtotal;
+            if (!booking.isPromotionPending()) {
+                booking.applyPricing(promoCode, subtotal);
+            }
+            return;
         }
         String bookingId = booking.getId().toString();
+        PricingClient.Command command = new PricingClient.Command(
+                "booking-" + bookingId, bookingId, promoCode, booking.getUnitPrice(), booking.getQuantity());
         try {
-            PricingClient.Redemption result = pricingClient.redeem(pricingToken, new PricingClient.Command(
-                    "booking-" + bookingId, bookingId, promoCode, booking.getUnitPrice(), booking.getQuantity()));
+            PricingClient.Redemption result = redeemWithReplay(command);
             if (result != null && result.promoApplied() && result.total() != null
                     && result.total().signum() >= 0 && result.total().compareTo(subtotal) <= 0) {
-                return result.total();
+                booking.applyPricing(promoCode, result.total());
+            } else if (result != null && !result.promoApplied()) {
+                booking.applyPricing(promoCode, subtotal);
+            } else {
+                booking.deferPricing(promoCode);
             }
         } catch (FeignException | NoFallbackAvailableException exception) {
-            LOG.warn("Pricing unavailable for booking {}; using catalogue price", bookingId);
+            if (booking.isPromotionPending() || ambiguousPricingFailure(exception)) {
+                booking.deferPricing(promoCode);
+                LOG.warn("Pricing result pending for booking {}", bookingId);
+            } else {
+                LOG.warn("Pricing unavailable for booking {}; using catalogue price", bookingId);
+                booking.applyPricing(promoCode, subtotal);
+            }
         }
-        return subtotal;
     }
 
-    @Transactional(readOnly = true)
+    private PricingClient.Redemption redeemWithReplay(PricingClient.Command command) {
+        try {
+            return pricingClient.redeem(pricingToken, command);
+        } catch (FeignException | NoFallbackAvailableException failure) {
+            Throwable cause = failure instanceof NoFallbackAvailableException ? failure.getCause() : failure;
+            if (!(cause instanceof feign.RetryableException || cause instanceof java.util.concurrent.TimeoutException
+                    || cause instanceof FeignException.FeignServerException)) {
+                throw failure;
+            }
+            // Pricing can have committed before the HTTP response was lost. Replay the same command.
+            try {
+                return pricingClient.redeem(pricingToken, command);
+            } catch (FeignException | NoFallbackAvailableException retryFailure) {
+                if (ambiguousPricingFailure(failure)) {
+                    throw failure;
+                }
+                throw retryFailure;
+            }
+        }
+    }
+
+    private static boolean ambiguousPricingFailure(Throwable failure) {
+        Throwable cause = failure instanceof NoFallbackAvailableException ? failure.getCause() : failure;
+        if (cause instanceof feign.RetryableException retryable) {
+            return !(retryable.getCause() instanceof java.net.ConnectException
+                    || retryable.getCause() instanceof java.net.UnknownHostException);
+        }
+        return cause instanceof java.util.concurrent.TimeoutException
+                || (cause instanceof FeignException.FeignServerException server && server.status() != 503);
+    }
+
     public Optional<CreateResult> replayConcurrentCreation(BookingRequest request) {
         return Optional.ofNullable(request.idempotencyKey()).map(String::trim)
                 .filter(key -> !key.isEmpty()).flatMap(bookings::findByIdempotencyKey)
@@ -162,6 +205,12 @@ public class BookingService {
     private CreateResult replay(Booking existing, BookingRequest request) {
         if (!samePayload(existing, request)) {
             throw new IdempotencyConflictException("Idempotency key already used with a different booking");
+        }
+        if (existing.isPromotionPending()) {
+            existing = mutableBooking(existing.getId());
+            if (existing.isPromotionPending() && existing.isPending() && Instant.now().isBefore(existing.getExpiresAt())) {
+                resolvePromotion(existing, existing.getPromoCode());
+            }
         }
         return new CreateResult(existing, true);
     }
@@ -194,6 +243,12 @@ public class BookingService {
     public Booking pay(Long id, PaymentRequest request) {
         PaymentOutcome outcome = parseOutcome(request);
         Booking booking = mutableBooking(id);
+        if (booking.isPromotionPending() && booking.isPending() && Instant.now().isBefore(booking.getExpiresAt())) {
+            resolvePromotion(booking, booking.getPromoCode());
+            if (booking.isPromotionPending()) {
+                return booking;
+            }
+        }
         if (paymentMode.equals("remote") && (booking.getStatus() == BookingStatus.CONFIRMED
                 || booking.getStatus() == BookingStatus.PAYMENT_FAILED)) {
             return booking;
@@ -297,7 +352,7 @@ public class BookingService {
     }
 
     private boolean reconcilePayment(Long id, Booking booking, Instant now) {
-        if (!paymentMode.equals("remote") || booking.getTotalAmount().signum() == 0) {
+        if (!paymentMode.equals("remote") || booking.isPromotionPending() || booking.getTotalAmount().signum() == 0) {
             return false;
         }
         // Taking the same unique key prevents a delayed command from creating a payment after release.

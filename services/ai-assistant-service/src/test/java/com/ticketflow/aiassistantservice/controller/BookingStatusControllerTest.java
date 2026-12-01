@@ -2,6 +2,8 @@ package com.ticketflow.aiassistantservice.controller;
 
 import com.ticketflow.aiassistantservice.client.ReadOnlyCatalogueBookingClient;
 import com.ticketflow.aiassistantservice.dto.BookingSummary;
+import com.ticketflow.aiassistantservice.dto.AskRequest;
+import com.ticketflow.aiassistantservice.service.AssistantService;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -28,6 +30,21 @@ class BookingStatusControllerTest {
         when(decoder.decode("token")).thenReturn(token("ticketflow"));
         when(bookings.findBookingById(7L)).thenReturn(Optional.of(new BookingSummary(7L, "CONFIRMED", 4L, 2, 42L)));
         assertThat(controller.status(7L, "Bearer token")).isEqualTo(new BookingStatusController.BookingStatus(7L, "CONFIRMED"));
+    }
+
+    @Test
+    void bookingQuestionUsesOwnershipCheckWithoutSendingBookingToTheLlm() {
+        var catalogue = mock(AssistantService.class);
+        var assistant = new AssistantController(catalogue, Optional.of(controller));
+        when(decoder.decode("token")).thenReturn(token("ticketflow"));
+        when(bookings.findBookingById(7L)).thenReturn(Optional.of(new BookingSummary(7L, "CONFIRMED", 4L, 2, 42L)));
+
+        assertThat(assistant.ask(new AskRequest("Quel est le statut de ma réservation #7 ?"), "Bearer token")
+                .getBody().answer()).contains("#7", "CONFIRMED");
+        assertThat(assertThrows(ResponseStatusException.class,
+                () -> assistant.ask(new AskRequest("Quel est le statut de ma réservation #7 ?"), null))
+                .getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        verifyNoInteractions(catalogue);
     }
 
     @Test

@@ -3,7 +3,7 @@ info:
   title: TicketFlow - checkin-service
   version: 0.1.0
   description: >-
-    Check-in API available under the local demonstration profile.
+    Check-in requires a bearer token with the checkin-agent role in the secured profile.
 servers:
   - url: http://localhost:8087
 paths:
@@ -26,6 +26,10 @@ paths:
           description: Ticket admitted
         '400':
           description: Invalid request or invalid QR payload
+        '401':
+          description: Missing or invalid bearer token
+        '403':
+          description: Check-in agent role required
         '409':
           description: Ticket already scanned or revoked
         '422':

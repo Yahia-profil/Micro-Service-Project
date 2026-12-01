@@ -9,7 +9,11 @@ servers:
 paths:
   /api/assistant/ask:
     post:
-      summary: Ask a question about the public catalogue
+      summary: Ask about the public catalogue or the status of your booking
+      description: A question with a booking number and a status request requires a bearer token when booking lookup is enabled.
+      security:
+        - {}
+        - bookingBearer: []
       requestBody:
         required: true
         content:
@@ -31,6 +35,12 @@ paths:
                   answer: {type: string}
         '400':
           description: Missing or blank question
+        '401':
+          description: Unauthorized booking-status request
+        '404':
+          description: Booking absent or owned by another customer
+        '503':
+          description: Booking service unavailable
   /api/assistant/bookings/{bookingId}/status:
     get:
       summary: Read the status of a booking owned by the authenticated customer

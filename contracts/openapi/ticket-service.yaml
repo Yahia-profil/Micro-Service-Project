@@ -3,7 +3,7 @@ info:
   title: TicketFlow - ticket-service
   version: 0.1.0
   description: >-
-    Ticket lookups available under the local demonstration profile.
+    Ticket lookups require a bearer token in the secured profile. The local profile is for demonstrations.
 servers:
   - url: http://localhost:8086
 paths:
@@ -20,6 +20,10 @@ paths:
           description: Ticket including its signed QR payload and status
         '404':
           description: No ticket issued for this booking
+        '401':
+          description: Missing or invalid bearer token
+        '403':
+          description: Token does not identify a customer
   /api/tickets/code/{code}:
     get:
       summary: Find the ticket for a ticket code
@@ -33,3 +37,7 @@ paths:
           description: Ticket including its signed QR payload and status
         '404':
           description: No ticket with this code
+        '401':
+          description: Missing or invalid bearer token
+        '403':
+          description: Token does not identify a customer
