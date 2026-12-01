@@ -6,6 +6,7 @@ import jakarta.validation.Validator;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import org.apache.kafka.clients.consumer.Consumer;
 import org.apache.kafka.common.TopicPartition;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -21,10 +22,11 @@ import tools.jackson.databind.json.JsonMapper;
  * failure is rethrown for the bounded retry of Spring Kafka.
  * <p>
  * Every instance must know EVERY cancellation (a ticket can be scanned at any gate), so each instance has
- * its own consumer group ({@code ticketflow.revocations.group-id}, random suffix) and reads all
- * partitions; a shared group would split the cancellations between instances. The list lives in an
- * in-memory database, so every assignment seeks to the beginning and rebuilds it (replays are
- * idempotent); {@link RevocationCatchUp} keeps the door closed until the end of the topic is reached.
+ * its own consumer group ({@code ticketflow.revocations.group-id}, suffixed with TICKETFLOW_INSTANCE_ID, stable
+ * across restarts) and reads all partitions; a shared group would split the cancellations between instances.
+ * The list is persistent (it also keeps cancellations older than the topic retention); every assignment
+ * still seeks to the beginning, so a lost or reset database is rebuilt too (replays are idempotent).
+ * {@link RevocationCatchUp} keeps the door closed until the end of the topic is reached.
  */
 @Component
 public class BookingCancelledListener extends AbstractConsumerSeekAware {
@@ -54,8 +56,12 @@ public class BookingCancelledListener extends AbstractConsumerSeekAware {
     }
 
     @KafkaListener(id = ID, topics = BookingCancelledEvent.TOPIC, groupId = "${ticketflow.revocations.group-id}")
-    public void onMessage(String message) {
+    public void onMessage(String message, Consumer<?, ?> consumer) {
         handle(message);
+        // During a steady flow no idle event fires: confirm freshness here too, at most every max-staleness/3.
+        if (catchUp.dueForCheck()) {
+            catchUp.check(consumer);
+        }
     }
 
     /** Processes one message; empty when it was skipped, otherwise whether it was new. */

@@ -7,6 +7,8 @@ import static org.mockito.Mockito.verify;
 import com.ticketflow.checkinservice.repos.RevokedBookingRepo;
 import com.ticketflow.checkinservice.service.RevocationService;
 import jakarta.validation.Validator;
+import java.time.Clock;
+import java.time.Duration;
 import java.util.Map;
 import org.apache.kafka.common.TopicPartition;
 import org.junit.jupiter.api.BeforeEach;
@@ -78,7 +80,7 @@ class BookingCancelledListenerTest {
 
     @Test
     void everyAssignmentRereadsTheTopicFromTheBeginningAndClosesTheDoorUntilCaughtUp() {
-        RevocationCatchUp catchUp = new RevocationCatchUp(true);
+        RevocationCatchUp catchUp = new RevocationCatchUp(true, Duration.ofSeconds(15), Clock.systemUTC());
         BookingCancelledListener rebuilding = new BookingCancelledListener(revocations, catchUp, json, validator);
         ConsumerSeekCallback callback = mock(ConsumerSeekCallback.class);
         Map<TopicPartition, Long> assigned = Map.of(new TopicPartition(BookingCancelledEvent.TOPIC, 0), 12L);

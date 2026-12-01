@@ -1,6 +1,6 @@
 # checkin-service
 
-Port **8087** · package `com.ticketflow.checkinservice` · H2 en mémoire · client Eureka + Config · Kafka.
+Port **8087** · package `com.ticketflow.checkinservice` · H2 fichier (persistant) · client Eureka + Config · Kafka.
 Contrôle les billets à l'entrée : vérifie le `qrPayload` signé par ticket-service, **refuse les billets révoqués** et
 **n'admet chaque billet qu'une fois**.
 
@@ -28,6 +28,17 @@ Une requête mal formée (`qrPayload` absent ou vide, `eventId` ≤ 0) donne aus
 `404 billet inconnu` (fiche) : la vérification étant locale, un QR correctement signé correspond forcément à un billet
 émis ; un QR inconnu est donc un QR invalide (400). Le 404 s'applique à `GET /api/checkins/{ticketCode}`.
 
+## Persistance
+- Base **H2 fichier** : `$TICKETFLOW_DATA_DIR/checkin-service.mv.db` (défaut `./data`, relatif au répertoire de lancement ;
+  `data/` est ignoré par Git). L'image Docker fixe `TICKETFLOW_DATA_DIR=/data` : **monter un volume sur `/data`**.
+- Conservé au redémarrage : les entrées (un billet déjà scanné reste refusé en 409 avec l'heure et la porte du
+  premier scan), les réservations révoquées (y compris au-delà de la rétention du topic) et les messages de l'outbox pas
+  encore acquittés.
+- Une base par instance (un fichier H2 = un seul processus). Schéma créé et complété par Hibernate
+  (`ddl-auto=update`), jamais supprimé ; une évolution incompatible du schéma demanderait une migration.
+- Les tests restent en H2 mémoire (`src/test/resources/application.properties`) ; `RestartTest` démarre le service
+  deux fois sur un fichier H2 temporaire. Scénario complet sur un vrai broker : `infra/restart-scenario.sh`.
+
 ## Vérification
 - **Locale, sans appel à ticket-service** : copie de `signing/TicketSigner` (contrat `TF1`, voir le README de
   ticket-service), HMAC-SHA256, comparaison à temps constant. Les portes fonctionnent même si ticket-service est tombé.
@@ -43,17 +54,24 @@ Une requête mal formée (`qrPayload` absent ou vide, `eventId` ≤ 0) donne aus
   émission, sans rien demander à ticket-service et sans nouveau topic.
 - Le payload du message est ignoré : seule l'enveloppe compte (`eventType` `BookingCancelled` v1, `bookingId`).
 - **Chaque instance connaît toutes les annulations** : un billet peut être scanné à n'importe quelle porte, donc
-  chaque instance a son propre groupe de consommateurs (`ticketflow.revocations.group-id`, suffixe aléatoire) et lit
-  toutes les partitions. Un groupe partagé répartirait les annulations entre les instances.
-- **Redémarrage** : la liste est en H2 mémoire. À chaque attribution de partition, le listener **relit le topic depuis
-  le début** et reconstruit la liste. Tant que la fin de chaque partition n'est pas atteinte (vérifié sur les
-  événements « idle » du conteneur, toutes les `spring.kafka.listener.idle-event-interval`), **la porte reste
-  fermée** : `POST /api/checkins` répond `503` (`reason` = `REVOCATIONS_NOT_READY`, `Retry-After: 5`). Broker
-  injoignable = porte fermée (fail closed). `ticketflow.revocations.require-catch-up=false` ouvre la porte sans
-  attendre (jour d'événement avec le broker en panne : les annulations sont alors ignorées). Limite : la rétention
-  du topic (7 jours par défaut) borne ce qui peut être relu.
-- Fenêtre inévitable : un billet scanné avant que l'annulation ait été consommée (retard du consommateur) est admis ;
-  l'entrée reste enregistrée.
+  chaque instance a son propre groupe de consommateurs, `checkin-service-revocations-${TICKETFLOW_INSTANCE_ID}`, et
+  lit toutes les partitions. Un groupe partagé répartirait les annulations entre les instances.
+  `TICKETFLOW_INSTANCE_ID` (défaut `1`) doit être **différent pour chaque instance et stable au redémarrage**, comme
+  sa base.
+- **Redémarrage** : la liste est persistante. À chaque attribution de partition, le listener **relit aussi le topic
+  depuis le début** (rejeu sans effet), ce qui reconstruit une base perdue ou réinitialisée. Tant que la fin de chaque
+  partition n'est pas atteinte, **la porte reste fermée** : `POST /api/checkins` répond `503`
+  (`reason` = `REVOCATIONS_NOT_READY`, `Retry-After: 5`).
+- **Kafka indisponible après le démarrage** : la fraîcheur de la liste est reconfirmée en continu (« position = fin
+  du topic » sur chaque événement « idle » du conteneur, toutes les `spring.kafka.listener.idle-event-interval` = 1 s,
+  et pendant un flux continu de messages). Si elle n'a pas pu être confirmée depuis
+  `ticketflow.revocations.max-staleness` (15 s), parce que le broker est injoignable ou le consommateur en retard,
+  la porte se **referme (503)**, puis se **rouvre** dès la confirmation suivante, une fois le retard rattrapé. Les
+  entrées admises avant la panne restent valides.
+- `ticketflow.revocations.require-catch-up=false` ouvre la porte sans aucune vérification (jour d'événement avec le
+  broker en panne : les dernières annulations sont alors ignorées).
+- Fenêtre inévitable : un billet scanné avant que l'annulation ait été consommée (délai normal de livraison Kafka,
+  ou panne depuis moins de `max-staleness`) est admis ; l'entrée reste enregistrée.
 
 ## Kafka
 
@@ -129,10 +147,13 @@ Avec Kafka, publier le même message `BookingCancelled` sur `ticketflow.booking.
 le consomment.
 
 ## Tests
-`.\mvnw.cmd -B -ntp -pl services/checkin-service -am verify` (31 tests, sans broker) : signature (vecteur commun,
+`.\mvnw.cmd -B -ntp -pl services/checkin-service -am verify` (41 tests, sans broker) : signature (vecteur commun,
 falsification, autre clé, formats invalides, secret absent), API de démo (admission + message en outbox, QR seul,
 second scan, billet falsifié, mauvais événement, requête invalide, liste par événement, consultation, **QR valide
 refusé après annulation**, annulation reçue avant l'émission, annulation d'une autre réservation), routes absentes
 hors profil `local`, consommateur `BookingCancelled` (contrat du message complet, rejeu, messages ignorés, relecture
-depuis le début au démarrage), contrat de l'enveloppe `TicketCheckedIn`, outbox (panne broker puis reprise avec le
-même `eventId`), envoi Kafka (accusé, refus, absence d'accusé), câblage Kafka par défaut, scans simultanés.
+depuis le début au démarrage), fraîcheur des révocations (porte fermée pendant le rattrapage, **Kafka qui tombe après
+un premier scan réussi : 503 puis réouverture**, consommateur en retard, rééquilibrage), 503 avant rattrapage, contrat de l'enveloppe `TicketCheckedIn`, outbox (panne broker puis reprise avec le
+même `eventId`), envoi Kafka (accusé, refus, absence d'accusé), câblage Kafka par défaut, scans simultanés,
+**redémarrage** sur la même base (second scan toujours 409, billet révoqué toujours refusé, message en attente publié
+ensuite avec le même `eventId`).
