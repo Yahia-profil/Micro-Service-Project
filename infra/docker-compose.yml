@@ -130,6 +130,7 @@ services:
       EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://discovery-server:8761/eureka/
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       PAYMENT_MODE: ${PAYMENT_MODE:-local}
+      PRICING_REDEMPTION_TOKEN: ${PRICING_REDEMPTION_TOKEN:-}
       TICKETFLOW_BOOKING_HOLD_DURATION: ${BOOKING_HOLD_DURATION:-PT15M}
       TICKETFLOW_BOOKING_SWEEP_INTERVAL: ${BOOKING_SWEEP_INTERVAL:-60000}
       TICKETFLOW_BOOKING_PUBLISHER_ENABLED: ${BOOKING_EVENTS_ENABLED:-false}
@@ -251,12 +252,17 @@ services:
   pricing-service:
     profiles: [full, stubs]
     <<: *kafka-service
+    volumes:
+      - pricing-data:/data
     build:
       context: ..
       dockerfile: services/pricing-service/Dockerfile
     environment:
       <<: *kafka-service-env
       SERVER_PORT: 8090
+      SPRING_DATASOURCE_URL: jdbc:h2:file:/data/ticketflow
+      SPRING_JPA_HIBERNATE_DDL_AUTO: update
+      PRICING_REDEMPTION_TOKEN: ${PRICING_REDEMPTION_TOKEN:-}
 
   reporting-service:
     profiles: [full, stubs]
@@ -277,6 +283,8 @@ services:
     environment:
       <<: *kafka-service-env
       SERVER_PORT: 8093
+      ASSISTANT_ENABLED: ${ASSISTANT_ENABLED:-false}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
 
 volumes:
   kafka-data:
@@ -284,3 +292,4 @@ volumes:
   booking-data:
   payment-data:
   audit-data:
+  pricing-data:

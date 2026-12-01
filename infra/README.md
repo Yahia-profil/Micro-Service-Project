@@ -33,6 +33,18 @@ Compose utilise le profil natif de Config Server et les fichiers de `infra/confi
 Pour utiliser le dépôt de configuration Git, définir `CONFIG_SERVER_PROFILE=git`
 et, si nécessaire, `CONFIG_GIT_URI` avant de démarrer les conteneurs.
 
+Avec le profil `full`, activer `GATEWAY_DEMO_ROUTES_ENABLED=true` pour les routes
+`/api/pricing/**` et `/api/assistant/**`. L'assistant se met en service avec
+`ASSISTANT_ENABLED=true` et utilise le fournisseur stub par défaut.
+
+Pour que `POST /api/bookings` applique un `promoCode` facultatif, fournir
+`PRICING_REDEMPTION_TOKEN` (32 caractères minimum) à Compose depuis l'environnement.
+Booking utilise le prix catalogue vérifié et consomme la promotion lors de la création
+de la réservation. Le quota est donc consommé même si la réservation expire ensuite.
+Une promotion inconnue, expirée, épuisée ou un service pricing indisponible conserve
+le tarif normal. Le total enregistré reste identique lors d'un rejeu de la réservation.
+La route de consommation interne ne passe pas par le Gateway.
+
 ## Adresses et listeners
 
 Deux listeners sont déclarés, car un listener unique ne peut pas annoncer à la fois

@@ -18,5 +18,9 @@ public record BookingRequest(
         int quantity,
         @NotNull @DecimalMin("0.01") @Digits(integer = 10, fraction = 2)
         BigDecimal unitPrice,
-        @Size(max = 64) String idempotencyKey) {
+        @Size(max = 64) String idempotencyKey,
+        @Size(max = 50) String promoCode) {
+    public BookingRequest(Long eventId, Long customerId, int quantity, BigDecimal unitPrice, String idempotencyKey) {
+        this(eventId, customerId, quantity, unitPrice, idempotencyKey, null);
+    }
 }

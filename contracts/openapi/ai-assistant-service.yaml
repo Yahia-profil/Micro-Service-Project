@@ -3,7 +3,31 @@ info:
   title: TicketFlow - ai-assistant-service
   version: 0.1.0
   description: >-
-    Initial contract. Endpoints are added here before they are implemented.
+    Read-only assistant for the public catalogue.
 servers:
   - url: http://localhost:8093
-paths: {}
+paths:
+  /api/assistant/ask:
+    post:
+      summary: Ask a question about the public catalogue
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [question]
+              properties:
+                question: {type: string, minLength: 1}
+      responses:
+        '200':
+          description: Answer, refusal, or an availability message
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [answer]
+                properties:
+                  answer: {type: string}
+        '400':
+          description: Missing or blank question

@@ -1,5 +1,18 @@
 # pricing-service
 
+`POST /api/pricing/quote` previews the discount without spending the promotion.
+Redemption is handled by `POST /internal/pricing/promos/redeem`. This endpoint is
+disabled unless `PRICING_REDEMPTION_TOKEN` contains at least 32 characters. Give
+that token only to the booking backend, which must verify the booking is eligible
+and supply its authoritative price and quantity. The gateway must not route this
+internal path. Booking does not call it in this change.
+
+Each successful redemption is limited to one per booking. An identical replay
+returns the stored result, while a conflicting key or booking returns 409.
+Kafka publication uses the recorded event UUID, the promotion code as the key
+and the shared `payload` envelope. Failed sends are retried until acknowledged.
+In-memory H2 retains pending messages only for the lifetime of the process.
+
 > Promo codes and price calculation for the booking flow.
 
 ## Overview

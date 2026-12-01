@@ -11,6 +11,7 @@ import static org.mockito.Mockito.when;
 
 import com.ticketflow.bookingservice.clients.EventClient;
 import com.ticketflow.bookingservice.clients.EventResponse;
+import com.ticketflow.bookingservice.clients.PricingClient;
 import com.ticketflow.bookingservice.dto.BookingRequest;
 import com.ticketflow.bookingservice.dto.PaymentRequest;
 import com.ticketflow.bookingservice.entities.Booking;
@@ -32,6 +33,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.test.util.ReflectionTestUtils;
 
 @ExtendWith(MockitoExtension.class)
 class BookingServiceTest {
@@ -49,7 +51,7 @@ class BookingServiceTest {
 
     @BeforeEach
     void setUp() {
-        service = new BookingService(bookings, transitions, eventClient, "PT15M", null, "local");
+        service = new BookingService(bookings, transitions, eventClient, "PT15M", null, "local", null, "");
     }
 
     private BookingRequest request(String key) {
@@ -88,6 +90,47 @@ class BookingServiceTest {
         verify(transitions).save(captor.capture());
         assertThat(captor.getValue().getFromStatus()).isNull();
         assertThat(captor.getValue().getToStatus()).isEqualTo(BookingStatus.PENDING_PAYMENT);
+    }
+
+    @Test
+    void appliesAnAuthorizedRedemptionAndReusesTheTotalOnReplay() {
+        PricingClient pricing = mock(PricingClient.class);
+        String token = "test-token-0123456789-test-token-0123456789";
+        service = new BookingService(bookings, transitions, eventClient, "PT15M", null, "local", pricing, token);
+        when(eventClient.getById(7L)).thenReturn(event());
+        when(bookings.save(any(Booking.class))).thenAnswer(invocation -> {
+            Booking booking = invocation.getArgument(0);
+            ReflectionTestUtils.setField(booking, "id", 11L);
+            return booking;
+        });
+        PricingClient.Command command = new PricingClient.Command(
+                "booking-11", "11", "SAVE20", new BigDecimal("250.00"), 3);
+        when(pricing.redeem(token, command)).thenReturn(new PricingClient.Redemption(true, new BigDecimal("600.00")));
+
+        BookingRequest request = new BookingRequest(7L, 42L, 3, new BigDecimal("250.00"), "k1", " save20 ");
+        Booking booking = service.create(request).booking();
+        assertThat(booking.getTotalAmount()).isEqualByComparingTo("600.00");
+        when(bookings.findByIdempotencyKey("k1")).thenReturn(Optional.of(booking));
+        assertThat(service.create(request).booking().getTotalAmount()).isEqualByComparingTo("600.00");
+        assertThatThrownBy(() -> service.create(request("k1"))).isInstanceOf(IdempotencyConflictException.class);
+        verify(pricing).redeem(token, command);
+    }
+
+    @Test
+    void keepsTheCatalogueTotalWhenPricingIsUnavailable() {
+        PricingClient pricing = mock(PricingClient.class);
+        String token = "test-token-0123456789-test-token-0123456789";
+        service = new BookingService(bookings, transitions, eventClient, "PT15M", null, "local", pricing, token);
+        when(eventClient.getById(7L)).thenReturn(event());
+        when(bookings.save(any(Booking.class))).thenAnswer(invocation -> {
+            Booking booking = invocation.getArgument(0);
+            ReflectionTestUtils.setField(booking, "id", 11L);
+            return booking;
+        });
+        when(pricing.redeem(eq(token), any())).thenThrow(mock(FeignException.ServiceUnavailable.class));
+
+        BookingRequest request = new BookingRequest(7L, 42L, 3, new BigDecimal("250.00"), "k1", "SAVE20");
+        assertThat(service.create(request).booking().getTotalAmount()).isEqualByComparingTo("750.00");
     }
 
     @Test

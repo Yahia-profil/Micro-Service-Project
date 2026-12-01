@@ -44,6 +44,9 @@ public class Booking {
     @Column(nullable = false, precision = 12, scale = 2)
     private BigDecimal totalAmount;
 
+    @Column(length = 50)
+    private String promoCode;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 32)
     private BookingStatus status;
@@ -151,6 +154,15 @@ public class Booking {
 
     public BigDecimal getTotalAmount() {
         return totalAmount;
+    }
+
+    public String getPromoCode() {
+        return promoCode;
+    }
+
+    public void applyPricing(String promoCode, BigDecimal totalAmount) {
+        this.promoCode = promoCode;
+        this.totalAmount = totalAmount;
     }
 
     public BookingStatus getStatus() {

@@ -24,7 +24,7 @@ class RemoteBookingPaymentTest {
     private final BookingTransitionRepo transitions = mock(BookingTransitionRepo.class);
     private final PaymentClient payments = mock(PaymentClient.class);
     private final BookingService service =
-            new BookingService(bookings, transitions, mock(EventClient.class), "PT15M", payments, "remote");
+            new BookingService(bookings, transitions, mock(EventClient.class), "PT15M", payments, "remote", null, "");
 
     @Test
     void usesBookingTotalAndDoesNotSendAnotherCommandOnReplay() {

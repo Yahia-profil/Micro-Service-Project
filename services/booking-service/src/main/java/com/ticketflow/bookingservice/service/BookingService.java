@@ -3,6 +3,7 @@ package com.ticketflow.bookingservice.service;
 import com.ticketflow.bookingservice.clients.EventClient;
 import com.ticketflow.bookingservice.clients.EventResponse;
 import com.ticketflow.bookingservice.clients.PaymentClient;
+import com.ticketflow.bookingservice.clients.PricingClient;
 import com.ticketflow.bookingservice.dto.BookingRequest;
 import com.ticketflow.bookingservice.dto.PaymentRequest;
 import com.ticketflow.bookingservice.dto.TransitionResponse;
@@ -60,13 +61,17 @@ public class BookingService {
     private final Duration holdDuration;
     private final PaymentClient paymentClient;
     private final String paymentMode;
+    private final PricingClient pricingClient;
+    private final String pricingToken;
 
     public BookingService(BookingRepo bookings,
                           BookingTransitionRepo transitions,
                           EventClient eventClient,
                           @Value("${ticketflow.booking.hold-duration:PT15M}") String holdDuration,
                           PaymentClient paymentClient,
-                          @Value("${payment.mode:local}") String paymentMode) {
+                          @Value("${payment.mode:local}") String paymentMode,
+                          PricingClient pricingClient,
+                          @Value("${PRICING_REDEMPTION_TOKEN:}") String pricingToken) {
         this.holdDuration = Duration.parse(holdDuration);
         if (this.holdDuration.isZero() || this.holdDuration.isNegative()) {
             throw new IllegalArgumentException("ticketflow.booking.hold-duration must be positive");
@@ -76,6 +81,8 @@ public class BookingService {
         this.eventClient = eventClient;
         this.paymentClient = paymentClient;
         this.paymentMode = paymentMode;
+        this.pricingClient = pricingClient;
+        this.pricingToken = pricingToken;
         if (!Set.of("local", "remote").contains(paymentMode)) {
             throw new IllegalArgumentException("payment.mode must be local or remote");
         }
@@ -94,6 +101,10 @@ public class BookingService {
             return replay(existing, request);
         }
 
+        String promoCode = normalizePromo(request.promoCode());
+        if (promoCode != null && promoCode.length() > 50) {
+            throw new IllegalArgumentException("The normalized promotion code is too long");
+        }
         EventResponse event = eventClient.getById(request.eventId());
         if (request.unitPrice().compareTo(event.ticketPrice()) != 0) {
             throw new InvalidBookingStateException("The submitted price differs from the catalogue price");
@@ -115,8 +126,30 @@ public class BookingService {
         UUID holdId = booking.startSeatHold();
         eventClient.reserveHold(booking.getEventId(), holdId,
                 new EventClient.Hold(booking.getQuantity(), booking.getExpiresAt(), booking.getUnitPrice()));
+        if (promoCode != null) {
+            booking.applyPricing(promoCode, redeemPromo(booking, promoCode));
+        }
         trace(booking, null, BookingStatus.PENDING_PAYMENT, "Booking created, seats held", now);
         return new CreateResult(booking, false);
+    }
+
+    private BigDecimal redeemPromo(Booking booking, String promoCode) {
+        BigDecimal subtotal = booking.getTotalAmount();
+        if (pricingToken.length() < 32) {
+            return subtotal;
+        }
+        String bookingId = booking.getId().toString();
+        try {
+            PricingClient.Redemption result = pricingClient.redeem(pricingToken, new PricingClient.Command(
+                    "booking-" + bookingId, bookingId, promoCode, booking.getUnitPrice(), booking.getQuantity()));
+            if (result != null && result.promoApplied() && result.total() != null
+                    && result.total().signum() >= 0 && result.total().compareTo(subtotal) <= 0) {
+                return result.total();
+            }
+        } catch (FeignException | NoFallbackAvailableException exception) {
+            LOG.warn("Pricing unavailable for booking {}; using catalogue price", bookingId);
+        }
+        return subtotal;
     }
 
     @Transactional(readOnly = true)
@@ -175,14 +208,18 @@ public class BookingService {
                 && !now.isBefore(booking.getExpiresAt())) {
             throw new InvalidBookingStateException("Booking " + id + " has expired");
         }
-        if (booking.getTotalAmount().signum() <= 0) {
+        boolean freePromoBooking = booking.getTotalAmount().signum() == 0 && booking.getPromoCode() != null;
+        if (booking.getTotalAmount().signum() <= 0 && !freePromoBooking) {
             throw new InvalidBookingStateException("This legacy booking has no payable amount");
+        }
+        if (freePromoBooking) {
+            outcome = PaymentOutcome.APPROVED;
         }
         if (booking.getSeatHoldId() != null && outcome != PaymentOutcome.UNAVAILABLE) {
             // Prevent the catalogue sweep from returning the seats while payment is in flight.
             eventClient.pinHold(booking.getEventId(), booking.getSeatHoldId());
         }
-        if (paymentMode.equals("remote")) {
+        if (paymentMode.equals("remote") && !freePromoBooking) {
             outcome = requestRemotePayment(paymentCommand(id, booking, outcome));
             now = Instant.now();
         }
@@ -333,6 +370,11 @@ public class BookingService {
         return existing.getEventId().equals(request.eventId())
                 && existing.getCustomerId().equals(request.customerId())
                 && existing.getQuantity() == request.quantity()
+                && Objects.equals(existing.getPromoCode(), normalizePromo(request.promoCode()))
                 && existing.getUnitPrice().compareTo(request.unitPrice()) == 0;
+    }
+
+    private static String normalizePromo(String promoCode) {
+        return promoCode == null || promoCode.isBlank() ? null : promoCode.trim().toUpperCase(Locale.ROOT);
     }
 }
