@@ -31,3 +31,36 @@ paths:
                   answer: {type: string}
         '400':
           description: Missing or blank question
+  /api/assistant/bookings/{bookingId}/status:
+    get:
+      summary: Read the status of a booking owned by the authenticated customer
+      security:
+        - bookingBearer: []
+      parameters:
+        - name: bookingId
+          in: path
+          required: true
+          schema: {type: integer, format: int64, minimum: 1}
+      responses:
+        '200':
+          description: Booking status
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [bookingId, status]
+                properties:
+                  bookingId: {type: integer, format: int64}
+                  status: {type: string}
+        '401':
+          description: Missing or invalid bearer token
+        '404':
+          description: Lookup disabled, booking absent, or booking owned by another customer
+        '503':
+          description: Booking service unavailable
+components:
+  securitySchemes:
+    bookingBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT

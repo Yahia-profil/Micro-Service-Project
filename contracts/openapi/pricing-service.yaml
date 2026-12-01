@@ -15,7 +15,9 @@ paths:
           description: Promotion codes and their current usage counts
     post:
       summary: Create a promotion code
-      description: Disabled by default until server-side administrator authentication is configured.
+      description: Requires the administrator token configured on the pricing server.
+      security:
+        - pricingAdminToken: []
       requestBody:
         required: true
         content:
@@ -35,7 +37,7 @@ paths:
         '400':
           description: Invalid promotion
         '403':
-          description: Promotion creation is disabled
+          description: Missing or invalid administrator credentials
         '409':
           description: Promotion code already exists
   /api/pricing/quote:
@@ -98,6 +100,10 @@ paths:
           description: Booking or idempotency key used for a different redemption
 components:
   securitySchemes:
+    pricingAdminToken:
+      type: apiKey
+      in: header
+      name: X-Pricing-Admin-Token
     pricingServiceToken:
       type: apiKey
       in: header

@@ -3,7 +3,33 @@ info:
   title: TicketFlow - ticket-service
   version: 0.1.0
   description: >-
-    Initial contract. Endpoints are added here before they are implemented.
+    Ticket lookups available under the local demonstration profile.
 servers:
   - url: http://localhost:8086
-paths: {}
+paths:
+  /api/tickets/{bookingId}:
+    get:
+      summary: Find the ticket for a booking
+      parameters:
+        - name: bookingId
+          in: path
+          required: true
+          schema: {type: integer, format: int64}
+      responses:
+        '200':
+          description: Ticket including its signed QR payload and status
+        '404':
+          description: No ticket issued for this booking
+  /api/tickets/code/{code}:
+    get:
+      summary: Find the ticket for a ticket code
+      parameters:
+        - name: code
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        '200':
+          description: Ticket including its signed QR payload and status
+        '404':
+          description: No ticket with this code

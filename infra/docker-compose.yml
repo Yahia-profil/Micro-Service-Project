@@ -210,24 +210,31 @@ services:
       SERVER_PORT: 8085
 
   ticket-service:
-    profiles: [full, stubs]
+    profiles: [admission]
     <<: *kafka-service
+    volumes:
+      - ticket-data:/data
     build:
       context: ..
       dockerfile: services/ticket-service/Dockerfile
     environment:
       <<: *kafka-service-env
       SERVER_PORT: 8086
+      TICKET_HMAC_SECRET: ${TICKET_HMAC_SECRET:-}
 
   checkin-service:
-    profiles: [full, stubs]
+    profiles: [admission]
     <<: *kafka-service
+    volumes:
+      - checkin-data:/data
     build:
       context: ..
       dockerfile: services/checkin-service/Dockerfile
     environment:
       <<: *kafka-service-env
       SERVER_PORT: 8087
+      TICKET_HMAC_SECRET: ${TICKET_HMAC_SECRET:-}
+      TICKETFLOW_INSTANCE_ID: compose
 
   invoice-service:
     profiles: [full, stubs]
@@ -260,6 +267,7 @@ services:
     environment:
       <<: *kafka-service-env
       SERVER_PORT: 8090
+      PRICING_ADMIN_TOKEN: ${PRICING_ADMIN_TOKEN:-}
       SPRING_DATASOURCE_URL: jdbc:h2:file:/data/ticketflow
       SPRING_JPA_HIBERNATE_DDL_AUTO: update
       PRICING_REDEMPTION_TOKEN: ${PRICING_REDEMPTION_TOKEN:-}
@@ -284,6 +292,9 @@ services:
       <<: *kafka-service-env
       SERVER_PORT: 8093
       ASSISTANT_ENABLED: ${ASSISTANT_ENABLED:-false}
+      ASSISTANT_BOOKING_LOOKUP_ENABLED: ${ASSISTANT_BOOKING_LOOKUP_ENABLED:-false}
+      ASSISTANT_AUTH_ISSUER_URI: ${ASSISTANT_AUTH_ISSUER_URI:-}
+      ASSISTANT_AUTH_AUDIENCE: ${ASSISTANT_AUTH_AUDIENCE:-}
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
 
 volumes:
@@ -293,3 +304,5 @@ volumes:
   payment-data:
   audit-data:
   pricing-data:
+  ticket-data:
+  checkin-data:

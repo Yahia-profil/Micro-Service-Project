@@ -25,8 +25,9 @@ Les services compilés dans Compose utilisent `kafka:9092`. Un service lancé su
 machine (IntelliJ, `spring-boot:run`) utilise `localhost:9092`.
 
 Le profil `core` correspond au socle démarré par défaut. Le profil `stubs` ajoute
-les huit modules d'équipe en préparation. Le profil `full` ajoute aussi le paiement
-et l'audit. Le conteneur `kafka-init` crée les topics après le contrôle de santé du broker.
+les modules d'équipe disponibles sans secret de signature. Le profil `full` ajoute
+aussi le paiement et l'audit. Le conteneur `kafka-init` crée les topics après le
+contrôle de santé du broker.
 Le [scénario de démonstration](../docs/demo-payment-audit.md) active le paiement distant,
 les événements de réservation et les routes locales de démonstration du gateway.
 Compose utilise le profil natif de Config Server et les fichiers de `infra/config`.
@@ -37,6 +38,12 @@ Avec le profil `full`, activer `GATEWAY_DEMO_ROUTES_ENABLED=true` pour les route
 `/api/pricing/**` et `/api/assistant/**`. L'assistant se met en service avec
 `ASSISTANT_ENABLED=true` et utilise le fournisseur stub par défaut.
 
+La consultation d'une réservation par l'assistant est désactivée par défaut.
+Pour l'activer, configurez `ASSISTANT_BOOKING_LOOKUP_ENABLED=true`,
+`ASSISTANT_AUTH_ISSUER_URI` et `ASSISTANT_AUTH_AUDIENCE`. Le fournisseur
+d'identité doit attribuer la claim numérique `customer_id` côté serveur.
+L'endpoint de statut vérifie le jeton et la propriété de la réservation.
+
 Pour que `POST /api/bookings` applique un `promoCode` facultatif, fournir
 `PRICING_REDEMPTION_TOKEN` (32 caractères minimum) à Compose depuis l'environnement.
 Booking utilise le prix catalogue vérifié et consomme la promotion lors de la création
@@ -44,6 +51,16 @@ de la réservation. Le quota est donc consommé même si la réservation expire 
 Une promotion inconnue, expirée, épuisée ou un service pricing indisponible conserve
 le tarif normal. Le total enregistré reste identique lors d'un rejeu de la réservation.
 La route de consommation interne ne passe pas par le Gateway.
+
+La création de promotions requiert l'en-tête `X-Pricing-Admin-Token`.
+Configurez `PRICING_ADMIN_TOKEN` dans l'environnement avec un secret distinct du
+jeton de consommation et d'au moins 32 caractères.
+
+Pour ajouter les deux services de billetterie, combinez les profils `full` et
+`admission`. Fournissez la même valeur de `TICKET_HMAC_SECRET` aux deux services
+(au moins 32 caractères). Les deux volumes `ticket-data` et `checkin-data`
+montent `/data`. Ce profil utilise une seule instance de check-in. Ses routes
+de démonstration restent disponibles uniquement sous le profil Spring `local`.
 
 ## Adresses et listeners
 

@@ -32,7 +32,10 @@ import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
-@SpringBootTest(properties = "PRICING_REDEMPTION_TOKEN=unit-test-only-redemption-secret-123")
+@SpringBootTest(properties = {
+        "PRICING_REDEMPTION_TOKEN=unit-test-only-redemption-secret-123",
+        "PRICING_ADMIN_TOKEN=unit-test-only-promotion-administration-123"
+})
 @AutoConfigureMockMvc
 class PricingControllerTest {
 
@@ -49,7 +52,7 @@ class PricingControllerTest {
     private KafkaTemplate<String, String> kafkaTemplate;
 
     @Test
-    void shouldRejectPublicPromoCreationByDefaultEvenWithAdminHeader() throws Exception {
+    void requiresTheConfiguredAdminTokenToCreatePromotions() throws Exception {
         Instant from = Instant.now().minus(1, ChronoUnit.DAYS);
         Instant to = Instant.now().plus(7, ChronoUnit.DAYS);
 
@@ -68,6 +71,14 @@ class PricingControllerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body))
                 .andExpect(status().isForbidden());
+        mockMvc.perform(post("/api/pricing/promos")
+                        .header("X-Pricing-Admin-Token", "unit-test-only-redemption-secret-123")
+                        .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post("/api/pricing/promos")
+                        .header("X-Pricing-Admin-Token", "unit-test-only-promotion-administration-123")
+                        .contentType(MediaType.APPLICATION_JSON).content(body.replace("EARLY10", "ADMIN10")))
+                .andExpect(status().isCreated());
     }
 
     @Test

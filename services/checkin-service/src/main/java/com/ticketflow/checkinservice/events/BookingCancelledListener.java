@@ -55,7 +55,9 @@ public class BookingCancelledListener extends AbstractConsumerSeekAware {
         callback.seekToBeginning(assignments.keySet());
     }
 
-    @KafkaListener(id = ID, topics = BookingCancelledEvent.TOPIC, groupId = "${ticketflow.revocations.group-id}")
+    // A poll must not advance the position beyond the cancellation we've persisted.
+    @KafkaListener(id = ID, topics = BookingCancelledEvent.TOPIC, groupId = "${ticketflow.revocations.group-id}",
+            properties = "max.poll.records=1")
     public void onMessage(String message, Consumer<?, ?> consumer) {
         handle(message);
         // During a steady flow no idle event fires: confirm freshness here too, at most every max-staleness/3.

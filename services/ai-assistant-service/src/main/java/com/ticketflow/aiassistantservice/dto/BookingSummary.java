@@ -7,6 +7,7 @@ public record BookingSummary(
         Long id,
         String status,
         Long eventId,
-        Integer quantity
+        Integer quantity,
+        Long customerId
 ) {
 }

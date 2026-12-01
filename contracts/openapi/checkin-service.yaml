@@ -3,7 +3,55 @@ info:
   title: TicketFlow - checkin-service
   version: 0.1.0
   description: >-
-    Initial contract. Endpoints are added here before they are implemented.
+    Check-in API available under the local demonstration profile.
 servers:
   - url: http://localhost:8087
-paths: {}
+paths:
+  /api/checkins:
+    post:
+      summary: Admit a ticket by signed QR payload
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [qrPayload]
+              properties:
+                qrPayload: {type: string, minLength: 1}
+                eventId: {type: integer, format: int64, minimum: 1}
+                gate: {type: string}
+      responses:
+        '201':
+          description: Ticket admitted
+        '400':
+          description: Invalid request or invalid QR payload
+        '409':
+          description: Ticket already scanned or revoked
+        '422':
+          description: Ticket belongs to another event
+        '503':
+          description: Revocations are not confirmed up to date
+    get:
+      summary: List recorded admissions for an event
+      parameters:
+        - name: eventId
+          in: query
+          required: true
+          schema: {type: integer, format: int64, minimum: 1}
+      responses:
+        '200':
+          description: Recorded admissions
+  /api/checkins/{ticketCode}:
+    get:
+      summary: Find a recorded admission by ticket code
+      parameters:
+        - name: ticketCode
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        '200':
+          description: Recorded admission
+        '404':
+          description: No admission recorded for the ticket

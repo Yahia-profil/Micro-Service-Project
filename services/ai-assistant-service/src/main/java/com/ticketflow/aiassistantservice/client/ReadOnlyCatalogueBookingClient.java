@@ -20,6 +20,8 @@ import org.springframework.context.annotation.Primary;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
+import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.RestClientException;
 
 @Component
 public class ReadOnlyCatalogueBookingClient {
@@ -122,9 +124,10 @@ public class ReadOnlyCatalogueBookingClient {
                     .retrieve()
                     .body(BookingSummary.class);
             return Optional.ofNullable(booking);
-        } catch (Exception ex) {
-            log.warn("Unable to read booking status from booking-service: {}", ex.getMessage());
+        } catch (HttpClientErrorException.NotFound ex) {
             return Optional.empty();
+        } catch (RestClientException ex) {
+            throw new IllegalStateException("Booking service unavailable", ex);
         }
     }
 

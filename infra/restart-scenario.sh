@@ -9,7 +9,7 @@
 #      ticket is still refused, the entrance reopens, and the pending message is published with its eventId.
 #
 # Needs: docker, curl, JDK 21+ (JAVA_HOME or java on PATH). Runs from Git Bash on Windows or any Linux/macOS
-# shell. Starts its own throw-away broker (container tf-restart-kafka, port KAFKA_PORT) and removes it at the
+# shell. Starts its own throw-away broker (port KAFKA_PORT) and removes it at the
 # end; services run as plain jars (local profile, no Config Server/Eureka) on TICKET_PORT/CHECKIN_PORT.
 #   SKIP_BUILD=1 infra/restart-scenario.sh    # reuse the jars already in services/*/target
 set -euo pipefail
@@ -19,7 +19,6 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 KAFKA_PORT=${KAFKA_PORT:-19092}
 TICKET_PORT=${TICKET_PORT:-18086}
 CHECKIN_PORT=${CHECKIN_PORT:-18087}
-BROKER=tf-restart-kafka
 KBIN=/opt/kafka/bin
 JAVA=${JAVA_HOME:+$JAVA_HOME/bin/}java
 JAR_TOOL=${JAVA_HOME:+$JAVA_HOME/bin/}jar
@@ -28,7 +27,9 @@ export TICKET_HMAC_SECRET=restart-scenario-only-key-0123456789abcdef
 # Fixed instance id: the restarted checkin-service joins the same revocation consumer group.
 export TICKETFLOW_INSTANCE_ID=scenario
 
-WORK=$(mktemp -d)
+TEMP_ROOT=$(cd "${TMPDIR:-/tmp}" && pwd -P)
+WORK=$(mktemp -d "$TEMP_ROOT/ticketflow-restart.XXXXXXXX")
+BROKER=tf-restart-kafka-${WORK##*/}
 JWORK=$WORK
 JROOT=$ROOT # paths given to Java: Windows form under Git Bash
 command -v cygpath >/dev/null && JWORK=$(cygpath -m "$WORK") && JROOT=$(cygpath -m "$ROOT")
@@ -42,8 +43,13 @@ check() { # check <label> <expected> <actual>
 
 cleanup() {
   stop_services || true
+  docker unpause "$BROKER" >/dev/null 2>&1 || true
   docker rm -f "$BROKER" >/dev/null 2>&1 || true
-  if [ "$FAILED" = 0 ]; then rm -rf "$WORK"; else echo "Logs and databases kept in $WORK"; fi
+  case "$WORK" in
+    "$TEMP_ROOT"/ticketflow-restart.*)
+      if [ "$FAILED" = 0 ]; then rm -rf -- "$WORK"; else echo "Logs and databases kept in $WORK"; fi
+      ;;
+  esac
 }
 trap cleanup EXIT
 
@@ -61,7 +67,6 @@ cancel() {
 }
 
 start_broker() {
-  docker rm -f "$BROKER" >/dev/null 2>&1 || true
   # Two listeners: one advertised to the services on the host, one for the CLI tools inside the container.
   docker run -d --name "$BROKER" -p "$KAFKA_PORT:9092" \
     -e KAFKA_NODE_ID=1 -e KAFKA_PROCESS_ROLES=broker,controller \
