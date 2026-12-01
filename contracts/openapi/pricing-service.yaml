@@ -3,10 +3,71 @@ info:
   title: TicketFlow - pricing-service
   version: 0.1.0
   description: >-
-    Initial contract. Endpoints are added here before they are implemented.
+    Promotion management, read-only quotes, and booking-side redemption.
 servers:
   - url: http://localhost:8090
 paths:
+  /api/pricing/promos:
+    get:
+      summary: List promotion codes
+      responses:
+        '200':
+          description: Promotion codes and their current usage counts
+    post:
+      summary: Create a promotion code
+      description: Disabled by default until server-side administrator authentication is configured.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code, percentage, validFrom, validTo, maxUses]
+              properties:
+                code: {type: string, minLength: 1, maxLength: 50}
+                percentage: {type: number, minimum: 0.01, maximum: 100}
+                validFrom: {type: string, format: date-time}
+                validTo: {type: string, format: date-time}
+                maxUses: {type: integer, minimum: 1}
+      responses:
+        '201':
+          description: Promotion created
+        '400':
+          description: Invalid promotion
+        '403':
+          description: Promotion creation is disabled
+        '409':
+          description: Promotion code already exists
+  /api/pricing/quote:
+    post:
+      summary: Calculate a price without consuming a promotion
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [eventId, quantity, unitPrice]
+              properties:
+                eventId: {type: integer, format: int64}
+                quantity: {type: integer, minimum: 1}
+                unitPrice: {type: number, minimum: 0.01}
+                promoCode: {type: string}
+      responses:
+        '200':
+          description: Quote at the regular or discounted price
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [unitPrice, discount, total, promoApplied]
+                properties:
+                  unitPrice: {type: number}
+                  discount: {type: number}
+                  total: {type: number}
+                  promoApplied: {type: boolean}
+        '400':
+          description: Invalid quote input
   /internal/pricing/promos/redeem:
     post:
       summary: Consume one promotion for an eligible booking
