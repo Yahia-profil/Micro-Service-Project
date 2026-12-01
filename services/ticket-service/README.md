@@ -1,6 +1,6 @@
 # ticket-service
 
-Port **8086** · package `com.ticketflow.ticketservice` · H2 en mémoire · client Eureka + Config · Kafka.
+Port **8086** · package `com.ticketflow.ticketservice` · H2 fichier (persistant) · client Eureka + Config · Kafka.
 Émet **un seul billet signé par réservation confirmée** et le **révoque** si la réservation est annulée.
 
 | Méthode | Chemin | Rôle | Réponses |
@@ -15,6 +15,16 @@ Voir [Contrôle des accès](#contrôle-des-accès). Erreurs au format RFC 9457 (
 
 Réponse d'un billet : `bookingId`, `eventId`, `customerId`, `code`, `status` (`VALID` | `REVOKED`), `qrPayload`
 (**`null` si révoqué**), `issuedAt`, `revokedAt`.
+
+## Persistance
+- Base **H2 fichier** : `$TICKETFLOW_DATA_DIR/ticket-service.mv.db` (défaut `./data`, relatif au répertoire de lancement ;
+  `data/` est ignoré par Git). L'image Docker fixe `TICKETFLOW_DATA_DIR=/data` : **monter un volume sur `/data`**.
+- Conservé au redémarrage : les billets (même code, même QR), les révocations, les annulations reçues avant
+  l'émission et les messages de l'outbox pas encore acquittés par Kafka (publiés au redémarrage, même `eventId`).
+- Une base par instance (un fichier H2 = un seul processus). Schéma créé et complété par Hibernate
+  (`ddl-auto=update`), jamais supprimé ; une évolution incompatible du schéma demanderait une migration.
+- Les tests restent en H2 mémoire (`src/test/resources/application.properties`) ; `RestartTest` démarre le service
+  deux fois sur un fichier H2 temporaire. Scénario complet sur un vrai broker : `infra/restart-scenario.sh`.
 
 ## Kafka
 
@@ -74,7 +84,7 @@ Messages JSON dans l'enveloppe commune (`contracts/events/envelope.schema.json`)
 - Livraison **au moins une fois** : un crash entre l'accusé et la mise à jour renvoie le message ; les consommateurs
   dédupliquent sur `eventId`.
 - Limites : un message rejeté définitivement par le broker (ex. trop gros) bloque la file jusqu'à intervention (visible
-  dans `lastError`) ; les lignes publiées ne sont pas purgées (H2 en mémoire).
+  dans `lastError`) ; les lignes publiées ne sont pas encore purgées.
 
 ## Contrôle des accès
 `GET /api/tickets/**` renvoie un `qrPayload` **utilisable** (il ouvre la porte) à qui le demande, sans vérifier que
@@ -138,10 +148,12 @@ docker exec -i kafka /opt/kafka/bin/kafka-console-producer.sh --bootstrap-server
 ```
 
 ## Tests
-`.\mvnw.cmd -B -ntp -pl services/ticket-service -am verify` (37 tests, sans broker) : signature (vecteur commun
+`.\mvnw.cmd -B -ntp -pl services/ticket-service -am verify` (38 tests, sans broker) : signature (vecteur commun
 partagé avec checkin-service, aller-retour, contenu falsifié, autre clé, formats invalides, secret absent), codes,
 API de démo (émission, lecture, rejeu, conflit, 404, message invalide, révocation, annulation reçue avant la
 confirmation), routes absentes hors profil `local`, listeners Kafka (émission, redélivrance, annulation, messages
 ignorés), contrats (messages `BookingConfirmed` et `BookingCancelled` complets acceptés, enveloppe `TicketIssued`),
 livraisons concurrentes, course confirmation/annulation, outbox (panne broker puis reprise avec le même `eventId`,
-ordre conservé), envoi Kafka (accusé, refus, absence d'accusé), câblage Kafka par défaut.
+ordre conservé), envoi Kafka (accusé, refus, absence d'accusé), câblage Kafka par défaut, **redémarrage** sur la
+même base (billet, révocation, annulation anticipée et message en attente conservés, publié ensuite avec le même
+`eventId`).
