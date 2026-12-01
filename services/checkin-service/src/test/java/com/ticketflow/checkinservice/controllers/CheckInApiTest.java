@@ -1,35 +1,34 @@
 package com.ticketflow.checkinservice.controllers;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.times;
-import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.ticketflow.checkinservice.events.CheckInEventPublisher;
-import com.ticketflow.checkinservice.events.TicketCheckedInEvent;
+import com.jayway.jsonpath.JsonPath;
+import com.ticketflow.checkinservice.outbox.OutboxEvent;
+import com.ticketflow.checkinservice.outbox.OutboxRepo;
 import com.ticketflow.checkinservice.repos.CheckInRepo;
+import com.ticketflow.checkinservice.repos.RevokedBookingRepo;
 import com.ticketflow.checkinservice.signing.TicketPayload;
 import com.ticketflow.checkinservice.signing.TicketSigner;
 import java.time.Instant;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
+/** "local" demo profile: the scan routes exist only there until the gate agent's role is checked. */
 @SpringBootTest
 @AutoConfigureMockMvc
+@ActiveProfiles("local")
 class CheckInApiTest {
 
     /** The golden ticket of the TF1 contract: booking 42, event 7, TKT-7KQ2-M9XD-4HPA. */
@@ -45,12 +44,29 @@ class CheckInApiTest {
     @Autowired
     TicketSigner signer;
 
-    @MockitoBean
-    CheckInEventPublisher publisher;
+    @Autowired
+    RevokedBookingRepo revoked;
+
+    @Autowired
+    OutboxRepo outbox;
 
     @BeforeEach
     void clean() {
         checkIns.deleteAll();
+        revoked.deleteAll();
+        outbox.deleteAll();
+    }
+
+    static String cancelled(long bookingId) {
+        return """
+                {"eventId":"cccccccc-0000-0000-0000-%012d","eventType":"BookingCancelled","eventVersion":1,
+                 "occurredAt":"2026-11-16T09:00:00Z","bookingId":%d,"payload":{"reason":"customer request"}}
+                """.formatted(bookingId, bookingId);
+    }
+
+    private ResultActions cancel(long bookingId) throws Exception {
+        return mockMvc.perform(post("/dev/booking-cancelled").contentType(MediaType.APPLICATION_JSON)
+                .content(cancelled(bookingId)));
     }
 
     private String ticket(long bookingId, long eventId, String code) {
@@ -79,16 +95,20 @@ class CheckInApiTest {
                 .andExpect(jsonPath("$.gate").value("A1"))
                 .andExpect(jsonPath("$.checkedInAt").isString());
 
-        ArgumentCaptor<TicketCheckedInEvent> published = ArgumentCaptor.forClass(TicketCheckedInEvent.class);
-        verify(publisher, times(1)).ticketCheckedIn(published.capture());
-        TicketCheckedInEvent event = published.getValue();
-        assertThat(event.eventType()).isEqualTo("TicketCheckedIn");
-        assertThat(event.eventVersion()).isEqualTo(1);
-        assertThat(event.eventId()).isNotNull();
-        assertThat(event.bookingId()).isEqualTo(42L);
-        assertThat(event.payload().eventId()).isEqualTo(7L);
-        assertThat(event.payload().ticketCode()).isEqualTo("TKT-7KQ2-M9XD-4HPA");
-        assertThat(event.payload().gate()).isEqualTo("A1");
+        // The announcement is committed with the entry, in the outbox; OutboxRelay sends it.
+        assertThat(outbox.findAll()).hasSize(1);
+        OutboxEvent message = outbox.findAll().getFirst();
+        assertThat(message.getTopic()).isEqualTo("ticketflow.ticket.checked-in");
+        assertThat(message.getMessageKey()).isEqualTo("42");
+        assertThat(message.getEventType()).isEqualTo("TicketCheckedIn");
+        assertThat(message.getPublishedAt()).isNull();
+        String json = message.getPayload();
+        assertThat((String) JsonPath.read(json, "$.eventId")).isEqualTo(message.getEventId().toString());
+        assertThat((Integer) JsonPath.read(json, "$.eventVersion")).isEqualTo(1);
+        assertThat((Integer) JsonPath.read(json, "$.bookingId")).isEqualTo(42);
+        assertThat((Integer) JsonPath.read(json, "$.payload.eventId")).isEqualTo(7);
+        assertThat((String) JsonPath.read(json, "$.payload.ticketCode")).isEqualTo("TKT-7KQ2-M9XD-4HPA");
+        assertThat((String) JsonPath.read(json, "$.payload.gate")).isEqualTo("A1");
     }
 
     @Test
@@ -109,7 +129,7 @@ class CheckInApiTest {
         String qr = ticket(1, 7, "TKT-AAAA-BBBB-CCCC");
         String first = scan(qr, 7L, "A1").andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString();
-        String firstAt = com.jayway.jsonpath.JsonPath.read(first, "$.checkedInAt");
+        String firstAt = JsonPath.read(first, "$.checkedInAt");
 
         scan(qr, 7L, "B2")
                 .andExpect(status().isConflict())
@@ -119,7 +139,7 @@ class CheckInApiTest {
                 .andExpect(jsonPath("$.gate").value("A1"));
 
         assertThat(checkIns.count()).isEqualTo(1);
-        verify(publisher, times(1)).ticketCheckedIn(any());
+        assertThat(outbox.count()).isEqualTo(1);
     }
 
     @Test
@@ -137,7 +157,7 @@ class CheckInApiTest {
                 .andExpect(jsonPath("$.reason").value("INVALID_TICKET"));
 
         assertThat(checkIns.count()).isZero();
-        verify(publisher, never()).ticketCheckedIn(any());
+        assertThat(outbox.count()).isZero();
     }
 
     @Test
@@ -192,5 +212,44 @@ class CheckInApiTest {
                 .andExpect(jsonPath("$.length()").value(0));
         mockMvc.perform(get("/api/checkins").param("eventId", "0"))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void aValidQrIsRefusedOnceItsBookingIsCancelled() throws Exception {
+        assertThat(signer.verify(GOLDEN_QR).bookingId()).isEqualTo(42L); // genuine, correctly signed
+
+        cancel(42).andExpect(status().isOk()).andExpect(jsonPath("$.firstNotice").value(true));
+
+        scan(GOLDEN_QR, 7L, "A1")
+                .andExpect(status().isConflict())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.reason").value("TICKET_REVOKED"))
+                .andExpect(jsonPath("$.detail")
+                        .value("Ticket TKT-7KQ2-M9XD-4HPA was revoked: its booking was cancelled"));
+        assertThat(checkIns.count()).isZero();
+        assertThat(outbox.count()).isZero();
+
+        cancel(42).andExpect(jsonPath("$.firstNotice").value(false)); // replay: harmless
+        scan(GOLDEN_QR).andExpect(jsonPath("$.reason").value("TICKET_REVOKED"));
+    }
+
+    @Test
+    void aCancellationLearntBeforeTheTicketWasIssuedAlsoRevokesIt() throws Exception {
+        cancel(77).andExpect(status().isOk());
+
+        // The ticket is signed afterwards (cancellation read first: the two topics are not ordered).
+        String issuedLater = ticket(77, 7, "TKT-LATE-LATE-LATE");
+
+        scan(issuedLater, 7L, "A1")
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.reason").value("TICKET_REVOKED"));
+        assertThat(checkIns.count()).isZero();
+    }
+
+    @Test
+    void aCancellationOnlyRevokesItsOwnBooking() throws Exception {
+        cancel(41).andExpect(status().isOk());
+
+        scan(GOLDEN_QR, 7L, "A1").andExpect(status().isCreated()); // booking 42 is still valid
     }
 }

@@ -1,13 +1,17 @@
 # checkin-service
 
 Port **8087** · package `com.ticketflow.checkinservice` · H2 en mémoire · client Eureka + Config · Kafka.
-Contrôle les billets à l'entrée : vérifie le `qrPayload` signé par ticket-service et **n'admet chaque billet qu'une fois**.
+Contrôle les billets à l'entrée : vérifie le `qrPayload` signé par ticket-service, **refuse les billets révoqués** et
+**n'admet chaque billet qu'une fois**.
 
 | Méthode | Chemin | Rôle | Réponses |
 |---|---|---|---|
-| POST | `/api/checkins` | scan d'un billet `{"qrPayload": "..."}` (+ `eventId`, `gate` optionnels) | 201 admis, 400, 409 déjà utilisé, 422 mauvais événement |
-| GET | `/api/checkins?eventId=` | entrées d'un événement, la plus ancienne d'abord | 200 (liste, éventuellement vide), 400 |
-| GET | `/api/checkins/{ticketCode}` | entrée enregistrée pour ce billet | 200, 404 |
+| POST | `/api/checkins` | **profil `local` uniquement** : scan d'un billet `{"qrPayload": "..."}` (+ `eventId`, `gate` optionnels) | 201 admis, 400, 409 déjà utilisé ou révoqué, 422 mauvais événement |
+| GET | `/api/checkins?eventId=` | **profil `local` uniquement** : entrées d'un événement, la plus ancienne d'abord | 200 (liste, éventuellement vide), 400 |
+| GET | `/api/checkins/{ticketCode}` | **profil `local` uniquement** : entrée enregistrée pour ce billet | 200, 404 |
+| POST | `/dev/booking-cancelled` | **profil `local` uniquement** : simule un message `ticketflow.booking.cancelled` (même JSON) | 200, 400 |
+
+Hors profil `local`, **aucune route HTTP métier n'existe** (404) : voir [Contrôle des accès](#contrôle-des-accès).
 
 Erreurs au format RFC 9457 (`application/problem+json`). Chaque refus de scan porte un champ **`reason`** que le
 scanner peut afficher :
@@ -15,6 +19,7 @@ scanner peut afficher :
 | `reason` | HTTP | Cas |
 |---|---|---|
 | `INVALID_TICKET` | 400 | signature fausse, autre clé, QR illisible ou format inconnu (message volontairement vague) |
+| `TICKET_REVOKED` | 409 | billet authentique mais réservation **annulée** (avant ou après l'émission du billet) |
 | `ALREADY_CHECKED_IN` | 409 | billet déjà passé ; la réponse donne `checkedInAt` et `gate` du premier passage |
 | `WRONG_EVENT` | 422 | seulement si la porte envoie `eventId` : billet authentique mais pour un autre événement (il reste utilisable à la bonne porte) |
 
@@ -26,20 +31,64 @@ Une requête mal formée (`qrPayload` absent ou vide, `eventId` ≤ 0) donne aus
 ## Vérification
 - **Locale, sans appel à ticket-service** : copie de `signing/TicketSigner` (contrat `TF1`, voir le README de
   ticket-service), HMAC-SHA256, comparaison à temps constant. Les portes fonctionnent même si ticket-service est tombé.
-- Ordre : signature → événement (si fourni) → premier passage.
+- Ordre : signature → révocation → événement (si fourni) → premier passage.
 - **Un seul passage** : contrainte unique sur `ticket_code`. Le même QR scanné à plusieurs portes au même instant
   (capture d'écran partagée) n'admet qu'une personne (`CheckInConcurrencyTest`, 10 threads) ; les autres reçoivent 409.
 - Aucune donnée personnelle : le QR ne contient pas le client, checkin-service ne le connaît pas.
+
+## Révocation
+- checkin-service consomme `ticketflow.booking.cancelled` et enregistre le `bookingId`
+  annulé (`revoked_bookings`, une ligne par réservation, rejeu sans effet).
+- Le `bookingId` est **signé dans le QR** : un billet est refusé que l'annulation soit arrivée avant ou après son
+  émission, sans rien demander à ticket-service et sans nouveau topic.
+- Le payload du message est ignoré : seule l'enveloppe compte (`eventType` `BookingCancelled` v1, `bookingId`).
+- **Chaque instance connaît toutes les annulations** : un billet peut être scanné à n'importe quelle porte, donc
+  chaque instance a son propre groupe de consommateurs (`ticketflow.revocations.group-id`, suffixe aléatoire) et lit
+  toutes les partitions. Un groupe partagé répartirait les annulations entre les instances.
+- **Redémarrage** : la liste est en H2 mémoire. À chaque attribution de partition, le listener **relit le topic depuis
+  le début** et reconstruit la liste. Tant que la fin de chaque partition n'est pas atteinte (vérifié sur les
+  événements « idle » du conteneur, toutes les `spring.kafka.listener.idle-event-interval`), **la porte reste
+  fermée** : `POST /api/checkins` répond `503` (`reason` = `REVOCATIONS_NOT_READY`, `Retry-After: 5`). Broker
+  injoignable = porte fermée (fail closed). `ticketflow.revocations.require-catch-up=false` ouvre la porte sans
+  attendre (jour d'événement avec le broker en panne : les annulations sont alors ignorées). Limite : la rétention
+  du topic (7 jours par défaut) borne ce qui peut être relu.
+- Fenêtre inévitable : un billet scanné avant que l'annulation ait été consommée (retard du consommateur) est admis ;
+  l'entrée reste enregistrée.
 
 ## Kafka
 
 | Sens | Topic | `eventType` | Clé |
 |---|---|---|---|
-| produit | `ticketflow.ticket.checked-in` | `TicketCheckedIn` v1 | `bookingId` |
+| consomme (groupe propre à l'instance) | `ticketflow.booking.cancelled` | `BookingCancelled` v1 | `bookingId` |
+| produit (via outbox) | `ticketflow.ticket.checked-in` | `TicketCheckedIn` v1 | `bookingId` |
 
 Enveloppe commune (`contracts/events/envelope.schema.json`), payload : `eventId` (l'événement), `ticketCode`, `gate`,
-`checkedInAt`. Publié **après** le commit, une fois par entrée (pas encore d'outbox : un échec de publication est
-journalisé, l'entrée reste). `ticketflow.events.publisher=log` remplace Kafka par un log (tests).
+`checkedInAt`. `ticketflow.events.publisher=log` remplace Kafka par un log (tests).
+
+## Publication fiable (outbox)
+Même mécanisme que ticket-service (copie du package `outbox`, pas de module partagé) : le message `TicketCheckedIn`
+est écrit dans `outbox_events` **dans la même transaction que l'entrée**, puis `OutboxRelay` l'envoie et **attend
+l'accusé Kafka** avant de le marquer publié. En cas d'échec il réessaie au tour suivant avec **le même JSON, donc le
+même `eventId`**, sans laisser un message plus récent le doubler (`OutboxRelayTest` : panne puis reprise).
+Livraison au moins une fois : les consommateurs dédupliquent sur `eventId`.
+
+## Contrôle des accès
+Rien ne vérifie aujourd'hui que l'appelant de `POST /api/checkins` est un **agent de contrôle**, ni que celui qui
+liste les entrées est du personnel. Ces routes n'existent donc **qu'avec le profil `local`** (démo sur un poste) ;
+`AccessDisabledTest` vérifie qu'elles répondent 404 sans lui. **Ne pas activer le profil `local` derrière la Gateway.**
+
+Conditions pour les exposer via la Gateway (route `/api/checkins/**`) :
+1. **Authentification à la Gateway** (JWT validé) ; les requêtes anonymes sont refusées avant le service.
+2. **Identité vérifiable côté service** : le service valide lui-même le JWT relayé (resource server), ou la Gateway
+   supprime tout en-tête d'identité venant du client puis injecte le sien, et le service n'accepte que les appels
+   de la Gateway.
+3. **Rôle vérifié côté serveur** : `POST /api/checkins` exige `GATE_AGENT` (sinon 403) ; la porte (`gate`) et, si
+   possible, l'événement viennent du jeton de l'agent et non du corps de la requête.
+4. `GET /api/checkins**` exige `ORGANIZER` ou `ADMIN`.
+5. `/dev/**` n'est jamais routé ; le profil `local` n'est jamais actif en dehors d'un poste de développement.
+6. Tests MockMvc : 401 sans jeton, 403 pour un client, 201 pour un agent.
+
+Tant que 2 à 4 ne sont pas codés et testés, garder `@Profile("local")` sur `CheckInController`.
 
 ## Copie du signataire
 `signing/TicketSigner` est une copie de celui de ticket-service (seul le package diffère). Un **vecteur de test commun**
@@ -52,29 +101,38 @@ Même clé que ticket-service : `ticketflow.ticket.hmac-secret`, alimentée par 
 démarrer sans elle. En local : copier `src/main/resources/application-local.yml.example` vers `application-local.yml`
 (ignoré par Git).
 
-## Lancer / démo
+## Lancer / démo (profil `local`)
 ```powershell
 # Config Server et Kafka démarrés ; même secret pour les deux services
 $env:TICKET_HMAC_SECRET="demo-secret-for-local-run-only-0123456789abcdef"
-.\mvnw.cmd -pl services/ticket-service spring-boot:run "-Dspring-boot.run.profiles=local"   # 8086
-.\mvnw.cmd -pl services/checkin-service spring-boot:run                                    # 8087
+.\mvnw.cmd -pl services/ticket-service spring-boot:run "-Dspring-boot.run.profiles=local"    # 8086
+.\mvnw.cmd -pl services/checkin-service spring-boot:run "-Dspring-boot.run.profiles=local"   # 8087
 
 $msg = '{"eventId":"3f0c2a52-6d1e-4a1f-9b7c-2f5a1e8d4c10","eventType":"BookingConfirmed","eventVersion":1,' +
        '"occurredAt":"2026-11-15T12:00:00Z","bookingId":1,"payload":{"eventId":7,"customerId":42}}'
 $t = Invoke-RestMethod -Method Post http://localhost:8086/dev/booking-confirmed -ContentType application/json -Body $msg
 $scan = @{ qrPayload = $t.qrPayload } | ConvertTo-Json
 Invoke-RestMethod -Method Post http://localhost:8087/api/checkins -ContentType application/json -Body $scan  # 201
-Invoke-RestMethod -Method Post http://localhost:8087/api/checkins -ContentType application/json -Body $scan  # 409
+Invoke-RestMethod -Method Post http://localhost:8087/api/checkins -ContentType application/json -Body $scan  # 409 ALREADY_CHECKED_IN
 Invoke-RestMethod "http://localhost:8087/api/checkins?eventId=7"
+
+# Révocation : un second billet, puis l'annulation de sa réservation
+$msg2 = $msg.Replace('"bookingId":1', '"bookingId":2').Replace('2f5a1e8d4c10', '2f5a1e8d4c11')
+$t2 = Invoke-RestMethod -Method Post http://localhost:8086/dev/booking-confirmed -ContentType application/json -Body $msg2
+$cancel = '{"eventId":"9b1d4e63-7f2a-4b5c-8d9e-0a1b2c3d4e5f","eventType":"BookingCancelled","eventVersion":1,' +
+          '"occurredAt":"2026-11-16T09:00:00Z","bookingId":2,"payload":{}}'
+Invoke-RestMethod -Method Post http://localhost:8087/dev/booking-cancelled -ContentType application/json -Body $cancel
+Invoke-RestMethod -Method Post http://localhost:8087/api/checkins -ContentType application/json `
+  -Body (@{ qrPayload = $t2.qrPayload } | ConvertTo-Json)                                                  # 409 TICKET_REVOKED
 ```
+Avec Kafka, publier le même message `BookingCancelled` sur `ticketflow.booking.cancelled` suffit : les deux services
+le consomment.
 
 ## Tests
-`.\mvnw.cmd -B -ntp -pl services/checkin-service -am verify` (18 tests, sans broker) : signature (vecteur commun,
-falsification, autre clé, formats invalides, secret absent), API (admission + publication, QR seul, second scan,
-billet falsifié, mauvais événement, requête invalide, liste par événement, consultation), contrat de l'enveloppe
-`TicketCheckedIn`, câblage Kafka par défaut, scans simultanés du même billet.
-
-## Limite connue
-Pas de révocation : une réservation annulée après émission garde un billet valide. Le registre Kafka prévoit que
-ticket-service consomme `ticketflow.booking.cancelled` ; pour refuser ces billets à l'entrée, checkin-service devrait
-aussi apprendre les billets annulés (changement de contrat à valider avec l'intégrateur).
+`.\mvnw.cmd -B -ntp -pl services/checkin-service -am verify` (31 tests, sans broker) : signature (vecteur commun,
+falsification, autre clé, formats invalides, secret absent), API de démo (admission + message en outbox, QR seul,
+second scan, billet falsifié, mauvais événement, requête invalide, liste par événement, consultation, **QR valide
+refusé après annulation**, annulation reçue avant l'émission, annulation d'une autre réservation), routes absentes
+hors profil `local`, consommateur `BookingCancelled` (contrat du message complet, rejeu, messages ignorés, relecture
+depuis le début au démarrage), contrat de l'enveloppe `TicketCheckedIn`, outbox (panne broker puis reprise avec le
+même `eventId`), envoi Kafka (accusé, refus, absence d'accusé), câblage Kafka par défaut, scans simultanés.

@@ -1,7 +1,9 @@
 package com.ticketflow.checkinservice.exceptions;
 
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityExceptionHandler;
@@ -29,6 +31,14 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         problem.setProperty("checkedInAt", ex.getFirst().getCheckedInAt());
         problem.setProperty("gate", ex.getFirst().getGate());
         return problem;
+    }
+
+    @ExceptionHandler(RevocationsNotReadyException.class)
+    ResponseEntity<ProblemDetail> notReady(RevocationsNotReadyException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE, ex.getMessage());
+        problem.setTitle("Entrance not ready");
+        problem.setProperty("reason", "REVOCATIONS_NOT_READY");
+        return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).header(HttpHeaders.RETRY_AFTER, "5").body(problem);
     }
 
     @ExceptionHandler(CheckInNotFoundException.class)

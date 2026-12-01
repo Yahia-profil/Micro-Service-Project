@@ -6,6 +6,7 @@ import com.ticketflow.checkinservice.service.CheckInService;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Positive;
 import java.util.List;
+import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -18,10 +19,15 @@ import org.springframework.web.bind.annotation.RestController;
 
 /**
  * POST: 201 = admitted; 400 = invalid request or forged/unreadable QR (reason INVALID_TICKET);
- * 409 = already used (ALREADY_CHECKED_IN); 422 = genuine ticket for another event (WRONG_EVENT).
- * Errors are application/problem+json.
+ * 409 = already used (ALREADY_CHECKED_IN) or booking cancelled (TICKET_REVOKED); 422 = genuine ticket for
+ * another event (WRONG_EVENT). Errors are application/problem+json.
+ * <p>
+ * LOCAL DEMO ONLY ("local" profile): admitting a ticket must be reserved to gate agents and the entry
+ * lists to staff, and nothing checks the caller's role yet. Without the profile the controller does not
+ * exist and the paths answer 404. Activation conditions behind the Gateway: README, "Contrôle des accès".
  */
 @RestController
+@Profile("local")
 @RequestMapping("/api/checkins")
 public class CheckInController {
 

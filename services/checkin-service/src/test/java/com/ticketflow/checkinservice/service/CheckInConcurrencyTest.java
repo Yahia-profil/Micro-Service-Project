@@ -1,13 +1,10 @@
 package com.ticketflow.checkinservice.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.times;
-import static org.mockito.Mockito.verify;
 
 import com.ticketflow.checkinservice.dto.CheckInRequest;
-import com.ticketflow.checkinservice.events.CheckInEventPublisher;
 import com.ticketflow.checkinservice.exceptions.AlreadyCheckedInException;
+import com.ticketflow.checkinservice.outbox.OutboxRepo;
 import com.ticketflow.checkinservice.repos.CheckInRepo;
 import com.ticketflow.checkinservice.signing.TicketPayload;
 import com.ticketflow.checkinservice.signing.TicketSigner;
@@ -22,7 +19,6 @@ import java.util.concurrent.Future;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 /** A screenshot of the same QR shown at several gates at the same time: only one person gets in. */
 @SpringBootTest
@@ -39,8 +35,8 @@ class CheckInConcurrencyTest {
     @Autowired
     TicketSigner signer;
 
-    @MockitoBean
-    CheckInEventPublisher publisher;
+    @Autowired
+    OutboxRepo outbox;
 
     @Test
     void concurrentScansOfTheSameTicketAdmitOnce() throws Exception {
@@ -73,6 +69,6 @@ class CheckInConcurrencyTest {
         assertThat(admitted).isEqualTo(1);
         assertThat(refused).isEqualTo(GATES - 1);
         assertThat(checkIns.findByTicketCode("TKT-RACE-RACE-RACE")).isPresent();
-        verify(publisher, times(1)).ticketCheckedIn(any());
+        assertThat(outbox.findAll()).filteredOn(e -> e.getMessageKey().equals("900")).hasSize(1);
     }
 }
