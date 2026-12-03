@@ -9,8 +9,7 @@ l'intégrateur (`@Yahia-profil`) : une PR qui le modifie est relue par lui avant
     ├── openapi/      # un fichier <service>.yaml par API REST
     └── events/       # un fichier <topic>.json (schéma de l'enveloppe + payload)
 
-Les fichiers seront ajoutés avec le squelette des 10 modules. En attendant, les règles
-ci-dessous s'appliquent à tout nouveau contrat.
+Les règles ci-dessous s'appliquent à tout nouveau contrat.
 
 ## Règles
 
@@ -44,6 +43,10 @@ Tous les messages publiés sur les topics `ticketflow.*` utilisent la même enve
 - `eventVersion` : entier ; incrémenté uniquement pour un changement incompatible.
 - `occurredAt` : ISO-8601 UTC.
 - `payload` : contenu propre à l'événement, documenté dans `contracts/events/`.
+
+Le topic compacté `ticketflow.booking.status` porte un état courant avec la clé
+`bookingId`. Son schéma décrit ce format. Les transitions métier restent publiées
+séparément et alimentent notamment l'audit.
 
 ## Vérification côté PR
 

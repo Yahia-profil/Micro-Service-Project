@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ticketflow.local/contracts/events/ticketflow.booking.confirmed.json",
+  "title": "BookingConfirmed version 1",
+  "allOf": [
+    { "$ref": "envelope.schema.json" },
+    {
+      "required": ["bookingId"],
+      "properties": {
+        "eventType": { "const": "BookingConfirmed" },
+        "eventVersion": { "const": 1 },
+        "bookingId": { "type": "integer", "minimum": 1 },
+        "payload": {
+          "type": "object",
+          "required": ["eventId", "customerId"],
+          "properties": {
+            "bookingId": { "type": "integer", "minimum": 1 },
+            "eventId": { "type": "integer", "minimum": 1 },
+            "customerId": { "type": "integer", "minimum": 1 },
+            "quantity": { "type": "integer", "minimum": 1 },
+            "totalAmount": { "type": "number", "minimum": 0 }
+          }
+        }
+      }
+    }
+  ]
+}

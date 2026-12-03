@@ -46,6 +46,7 @@ public class BookingTransition {
     private UUID eventId = UUID.randomUUID();
 
     private boolean published;
+    private Boolean snapshotPublished;
 
     protected BookingTransition() {
         // for JPA
@@ -90,5 +91,17 @@ public class BookingTransition {
 
     public void markPublished() {
         published = true;
+    }
+
+    public boolean isPublished() {
+        return published;
+    }
+
+    public boolean isSnapshotPublished() {
+        return Boolean.TRUE.equals(snapshotPublished);
+    }
+
+    public void markSnapshotPublished() {
+        snapshotPublished = true;
     }
 }
