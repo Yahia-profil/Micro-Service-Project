@@ -5,7 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ticketflow.aiassistantservice.dto.BookingSummary;
 import com.ticketflow.aiassistantservice.dto.EventPageResponse;
 import com.ticketflow.aiassistantservice.dto.EventSummary;
-import java.time.Duration;
+import feign.FeignException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -13,38 +13,25 @@ import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.cloud.client.loadbalancer.LoadBalanced;
-import org.springframework.context.annotation.Bean;
-import org.springframework.context.annotation.Configuration;
-import org.springframework.context.annotation.Primary;
-import org.springframework.http.client.SimpleClientHttpRequestFactory;
+import org.springframework.cloud.client.circuitbreaker.NoFallbackAvailableException;
 import org.springframework.stereotype.Component;
-import org.springframework.web.client.RestClient;
-import org.springframework.web.client.HttpClientErrorException;
-import org.springframework.web.client.RestClientException;
 
 @Component
 public class ReadOnlyCatalogueBookingClient {
 
     private static final Logger log = LoggerFactory.getLogger(ReadOnlyCatalogueBookingClient.class);
 
-    private final RestClient loadBalancedRestClient;
+    private final CatalogueClient catalogue;
+    private final BookingLookupClient bookings;
     private final ObjectMapper objectMapper;
-    private final String eventBaseUrlOverride;
-    private final String bookingBaseUrlOverride;
     private final boolean bookingLookupEnabled;
 
-    public ReadOnlyCatalogueBookingClient(
-            @LoadBalanced RestClient.Builder loadBalancedRestClientBuilder,
-            ObjectMapper objectMapper,
-            @Value("${assistant.services.event-base-url:}") String eventBaseUrlOverride,
-            @Value("${assistant.services.booking-base-url:}") String bookingBaseUrlOverride,
-            @Value("${assistant.booking-lookup.enabled:false}") boolean bookingLookupEnabled
-    ) {
-        this.loadBalancedRestClient = loadBalancedRestClientBuilder.build();
+    public ReadOnlyCatalogueBookingClient(CatalogueClient catalogue, BookingLookupClient bookings,
+                                          ObjectMapper objectMapper,
+                                          @Value("${assistant.booking-lookup.enabled:false}") boolean bookingLookupEnabled) {
+        this.catalogue = catalogue;
+        this.bookings = bookings;
         this.objectMapper = objectMapper;
-        this.eventBaseUrlOverride = eventBaseUrlOverride != null ? eventBaseUrlOverride.trim() : "";
-        this.bookingBaseUrlOverride = bookingBaseUrlOverride != null ? bookingBaseUrlOverride.trim() : "";
         this.bookingLookupEnabled = bookingLookupEnabled;
     }
 
@@ -53,23 +40,10 @@ public class ReadOnlyCatalogueBookingClient {
     }
 
     public EventPageResponse fetchEventsPage(int page, int size) {
-        String baseUrl = eventBaseUrlOverride.isEmpty() ? "http://event-service" : eventBaseUrlOverride;
         int safePage = Math.max(0, page);
         int safeSize = Math.max(1, size);
         try {
-            String rawBody = loadBalancedRestClient
-                    .get()
-                    .uri(uriBuilder -> uriBuilder
-                            .scheme(extractScheme(baseUrl))
-                            .host(extractHost(baseUrl))
-                            .port(extractPort(baseUrl))
-                            .path(extractPath(baseUrl) + "/api/events")
-                            .queryParam("page", safePage)
-                            .queryParam("size", safeSize)
-                            .build())
-                    .retrieve()
-                    .body(String.class);
-
+            String rawBody = catalogue.events(safePage, safeSize);
             if (rawBody == null || rawBody.isBlank()) {
                 return emptyPage(safePage, safeSize);
             }
@@ -99,8 +73,8 @@ public class ReadOnlyCatalogueBookingClient {
 
             return new EventPageResponse(content, number, pageSize, totalElements, totalPages, last);
         } catch (Exception ex) {
-            log.warn("Unable to read paged events from event-service: {}", ex.getMessage());
-            return emptyPage(safePage, safeSize);
+            log.warn("Unable to read paged events from event-service ({})", ex.getClass().getSimpleName());
+            throw new IllegalStateException("Event service unavailable", ex);
         }
     }
 
@@ -116,83 +90,17 @@ public class ReadOnlyCatalogueBookingClient {
         if (bookingId == null || bookingId <= 0) {
             return Optional.empty();
         }
-        String baseUrl = bookingBaseUrlOverride.isEmpty() ? "http://booking-service" : bookingBaseUrlOverride;
         try {
-            BookingSummary booking = loadBalancedRestClient
-                    .get()
-                    .uri(baseUrl + "/api/bookings/{id}", bookingId)
-                    .retrieve()
-                    .body(BookingSummary.class);
-            return Optional.ofNullable(booking);
-        } catch (HttpClientErrorException.NotFound ex) {
-            return Optional.empty();
-        } catch (RestClientException ex) {
+            return Optional.ofNullable(bookings.byId(bookingId));
+        } catch (FeignException | NoFallbackAvailableException ex) {
+            if (ex instanceof FeignException.NotFound || ex.getCause() instanceof FeignException.NotFound) {
+                return Optional.empty();
+            }
             throw new IllegalStateException("Booking service unavailable", ex);
         }
     }
 
     private EventPageResponse emptyPage(int page, int size) {
         return new EventPageResponse(Collections.emptyList(), page, size, 0L, 0, true);
-    }
-
-    private String extractScheme(String url) {
-        int idx = url.indexOf("://");
-        return idx > 0 ? url.substring(0, idx) : "http";
-    }
-
-    private String extractHost(String url) {
-        String withoutScheme = url.contains("://") ? url.substring(url.indexOf("://") + 3) : url;
-        int slashIdx = withoutScheme.indexOf('/');
-        String hostPort = slashIdx >= 0 ? withoutScheme.substring(0, slashIdx) : withoutScheme;
-        int colonIdx = hostPort.indexOf(':');
-        return colonIdx >= 0 ? hostPort.substring(0, colonIdx) : hostPort;
-    }
-
-    private int extractPort(String url) {
-        String withoutScheme = url.contains("://") ? url.substring(url.indexOf("://") + 3) : url;
-        int slashIdx = withoutScheme.indexOf('/');
-        String hostPort = slashIdx >= 0 ? withoutScheme.substring(0, slashIdx) : withoutScheme;
-        int colonIdx = hostPort.indexOf(':');
-        if (colonIdx < 0) {
-            return -1;
-        }
-        try {
-            return Integer.parseInt(hostPort.substring(colonIdx + 1));
-        } catch (NumberFormatException ex) {
-            return -1;
-        }
-    }
-
-    private String extractPath(String url) {
-        String withoutScheme = url.contains("://") ? url.substring(url.indexOf("://") + 3) : url;
-        int slashIdx = withoutScheme.indexOf('/');
-        if (slashIdx < 0) {
-            return "";
-        }
-        String path = withoutScheme.substring(slashIdx);
-        return path.endsWith("/") ? path.substring(0, path.length() - 1) : path;
-    }
-
-    @Configuration
-    public static class ClientTimeoutsConfig {
-
-        @Bean
-        @Primary
-        public RestClient.Builder directRestClientBuilder() {
-            // Eureka contacts its registry directly, before service discovery is available.
-            return RestClient.builder();
-        }
-
-        @Bean
-        @LoadBalanced
-        public RestClient.Builder loadBalancedRestClientBuilder(
-                @Value("${assistant.client.connect-timeout-ms:1000}") int connectTimeoutMs,
-                @Value("${assistant.client.read-timeout-ms:2000}") int readTimeoutMs
-        ) {
-            SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
-            factory.setConnectTimeout(Duration.ofMillis(connectTimeoutMs));
-            factory.setReadTimeout(Duration.ofMillis(readTimeoutMs));
-            return RestClient.builder().requestFactory(factory);
-        }
     }
 }

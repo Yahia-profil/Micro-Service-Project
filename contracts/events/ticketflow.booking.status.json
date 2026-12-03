@@ -1,0 +1,11 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Compacted booking status snapshot",
+  "type": "object",
+  "required": ["bookingId", "status", "updatedAt"],
+  "properties": {
+    "bookingId": { "type": "integer", "minimum": 1 },
+    "status": { "enum": ["PENDING_PAYMENT", "CONFIRMED", "PAYMENT_FAILED", "EXPIRED", "CANCELLED"] },
+    "updatedAt": { "type": "string", "format": "date-time" }
+  }
+}

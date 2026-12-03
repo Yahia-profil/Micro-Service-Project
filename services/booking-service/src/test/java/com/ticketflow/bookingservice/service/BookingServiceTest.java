@@ -105,7 +105,7 @@ class BookingServiceTest {
         });
         PricingClient.Command command = new PricingClient.Command(
                 "booking-11", "11", "SAVE20", new BigDecimal("250.00"), 3);
-        when(pricing.redeem(token, command)).thenThrow(mock(feign.RetryableException.class))
+        when(pricing.redeem(token, command)).thenThrow(mock(feign.codec.DecodeException.class))
                 .thenReturn(new PricingClient.Redemption(true, new BigDecimal("600.00")));
 
         BookingRequest request = new BookingRequest(7L, 42L, 3, new BigDecimal("250.00"), "k1", " save20 ");

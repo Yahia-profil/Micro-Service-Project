@@ -13,6 +13,7 @@ import org.apache.kafka.common.KafkaException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -43,8 +44,23 @@ class BookingPublisher {
     @Scheduled(fixedDelayString = "${ticketflow.booking.publisher.interval-ms:2000}")
     void publish() {
         for (BookingTransition transition :
-                transitions.findTop50ByPublishedFalseAndToStatusInOrderByIdAsc(EVENT_TYPES.keySet())) {
+                transitions.findPendingPublications(EVENT_TYPES.keySet(), PageRequest.of(0, 50))) {
             Booking booking = bookings.findById(transition.getBookingId()).orElseThrow();
+            String key = booking.getId().toString();
+            if (!transition.isSnapshotPublished()) {
+                String snapshot = json.writeValueAsString(Map.of(
+                        "bookingId", booking.getId(),
+                        "status", transition.getToStatus(),
+                        "updatedAt", transition.getAt().toString()));
+                if (!send("ticketflow.booking.status", key, snapshot, transition)) {
+                    return;
+                }
+                transition.markSnapshotPublished();
+                transitions.save(transition);
+            }
+            if (transition.isPublished() || !EVENT_TYPES.containsKey(transition.getToStatus())) {
+                continue;
+            }
             String topic = "ticketflow.booking." + switch (transition.getToStatus()) {
                 case CONFIRMED -> "confirmed";
                 case CANCELLED -> "cancelled";
@@ -60,17 +76,23 @@ class BookingPublisher {
                     "payload", Map.of("bookingId", booking.getId(), "customerId", booking.getCustomerId(),
                             "eventId", booking.getEventId(), "quantity", booking.getQuantity(),
                             "totalAmount", booking.getTotalAmount())));
-            try {
-                kafka.send(topic, booking.getId().toString(), event).get(5, TimeUnit.SECONDS);
-            } catch (InterruptedException exception) {
-                Thread.currentThread().interrupt();
-                return;
-            } catch (ExecutionException | TimeoutException | KafkaException exception) {
-                LOG.warn("Booking event {} remains pending for {}", transition.getEventId(), topic, exception);
+            if (!send(topic, key, event, transition)) {
                 return;
             }
             transition.markPublished();
             transitions.save(transition);
         }
+    }
+
+    private boolean send(String topic, String key, String message, BookingTransition transition) {
+        try {
+            kafka.send(topic, key, message).get(5, TimeUnit.SECONDS);
+            return true;
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+        } catch (ExecutionException | TimeoutException | KafkaException exception) {
+            LOG.warn("Booking event {} remains pending for {}", transition.getEventId(), topic, exception);
+        }
+        return false;
     }
 }

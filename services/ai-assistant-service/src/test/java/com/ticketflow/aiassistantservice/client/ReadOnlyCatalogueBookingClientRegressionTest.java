@@ -3,24 +3,21 @@ package com.ticketflow.aiassistantservice.client;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
-import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
+
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.ticketflow.aiassistantservice.dto.BookingSummary;
 import com.ticketflow.aiassistantservice.dto.EventPageResponse;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
-import org.springframework.http.MediaType;
-import org.springframework.test.web.client.MockRestServiceServer;
-import org.springframework.web.client.RestClient;
 
 class ReadOnlyCatalogueBookingClientRegressionTest {
 
     @Test
     void fetchEventsPageShouldParseRealPaginatedResponse() {
-        RestClient.Builder builder = RestClient.builder();
-        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
 
         String pagedJson = """
                 {
@@ -45,16 +42,10 @@ class ReadOnlyCatalogueBookingClientRegressionTest {
                 }
                 """;
 
-        server.expect(requestTo("http://localhost:8081/api/events?page=0&size=20"))
-                .andRespond(withSuccess(pagedJson, MediaType.APPLICATION_JSON));
-
+        CatalogueClient catalogue = mock(CatalogueClient.class);
+        when(catalogue.events(0, 20)).thenReturn(pagedJson);
         ReadOnlyCatalogueBookingClient client = new ReadOnlyCatalogueBookingClient(
-                builder,
-                new ObjectMapper(),
-                "http://localhost:8081",
-                "http://localhost:8082",
-                false
-        );
+                catalogue, mock(BookingLookupClient.class), new ObjectMapper(), false);
 
         EventPageResponse page = client.fetchEventsPage(0, 20);
 
@@ -66,22 +57,17 @@ class ReadOnlyCatalogueBookingClientRegressionTest {
         assertEquals(2L, page.totalElements());
         assertEquals(1, page.totalPages());
         assertTrue(page.last());
-        server.verify();
     }
 
     @Test
     void findBookingByIdShouldStayDisabledByDefaultForPrivacy() {
-        RestClient.Builder builder = RestClient.builder();
+        BookingLookupClient bookings = mock(BookingLookupClient.class);
         ReadOnlyCatalogueBookingClient client = new ReadOnlyCatalogueBookingClient(
-                builder,
-                new ObjectMapper(),
-                "http://localhost:8081",
-                "http://localhost:8082",
-                false
-        );
+                mock(CatalogueClient.class), bookings, new ObjectMapper(), false);
 
         Optional<BookingSummary> result = client.findBookingById(999L);
 
         assertFalse(result.isPresent());
+        verifyNoInteractions(bookings);
     }
 }

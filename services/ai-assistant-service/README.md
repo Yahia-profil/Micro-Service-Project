@@ -9,6 +9,8 @@
 
 ## Endpoints
 `POST /api/assistant/ask` answers questions about the public catalogue.
+The catalogue and booking lookups use OpenFeign with Eureka, short HTTP
+timeouts and a Resilience4j circuit breaker. Both calls are read-only.
 `GET /api/assistant/bookings/{bookingId}/status` returns the status to the owner.
 Enable it with `ASSISTANT_ENABLED=true`, `ASSISTANT_BOOKING_LOOKUP_ENABLED=true`,
 `ASSISTANT_AUTH_ISSUER_URI` and `ASSISTANT_AUTH_AUDIENCE`. Clients must present

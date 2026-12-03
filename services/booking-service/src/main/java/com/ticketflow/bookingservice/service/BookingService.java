@@ -170,7 +170,8 @@ public class BookingService {
             return pricingClient.redeem(pricingToken, command);
         } catch (FeignException | NoFallbackAvailableException failure) {
             Throwable cause = failure instanceof NoFallbackAvailableException ? failure.getCause() : failure;
-            if (!(cause instanceof feign.RetryableException || cause instanceof java.util.concurrent.TimeoutException
+            if (!(cause instanceof feign.RetryableException || cause instanceof feign.codec.DecodeException
+                    || cause instanceof java.util.concurrent.TimeoutException
                     || cause instanceof FeignException.FeignServerException)) {
                 throw failure;
             }
@@ -192,7 +193,7 @@ public class BookingService {
             return !(retryable.getCause() instanceof java.net.ConnectException
                     || retryable.getCause() instanceof java.net.UnknownHostException);
         }
-        return cause instanceof java.util.concurrent.TimeoutException
+        return cause instanceof java.util.concurrent.TimeoutException || cause instanceof feign.codec.DecodeException
                 || (cause instanceof FeignException.FeignServerException server && server.status() != 503);
     }
 
