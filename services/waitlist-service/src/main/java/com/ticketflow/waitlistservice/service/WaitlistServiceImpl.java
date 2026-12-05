@@ -182,4 +182,11 @@ public class WaitlistServiceImpl implements WaitlistService {
         });
     }
 
+    @Override
+    public synchronized void bookingConfirmed(Long eventId, Long customerId, Instant confirmedAt) {
+        transactions.executeWithoutResult(transaction ->
+                repository.findByEventIdAndCustomerId(eventId, customerId)
+                        .ifPresent(entry -> entry.convertIfOffered(confirmedAt)));
+    }
+
 }

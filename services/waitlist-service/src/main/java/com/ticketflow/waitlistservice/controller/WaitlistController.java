@@ -1,5 +1,7 @@
 package com.ticketflow.waitlistservice.controller;
 
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+
 import com.ticketflow.waitlistservice.dto.WaitlistJoinRequest;
 import com.ticketflow.waitlistservice.dto.WaitlistResponse;
 import com.ticketflow.waitlistservice.service.WaitlistService;
@@ -21,6 +23,7 @@ import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 
 @RestController
+@ConditionalOnProperty(name = "ticketflow.demo.customer-api", havingValue = "true")
 @RequestMapping("/api/waitlist")
 public class WaitlistController {
 

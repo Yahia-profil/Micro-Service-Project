@@ -41,6 +41,17 @@ bookings, unreliable payment providers, and asynchronous notifications.
 
 ## Roadmap
 
+### Application web de démonstration
+
+Démarrer Docker Desktop, puis lancer `powershell -ExecutionPolicy Bypass -File infra/start-demo.ps1`
+depuis la racine. Le frontend est accessible sur `http://localhost:4200` et
+envoie ses requêtes au Gateway. Le script crée un événement si le catalogue
+est vide. Facturation et Reporting affichent une page de maintenance.
+
+Ce profil local utilise le paiement simulé, les notifications journalisées
+et les routes de démonstration. Les ports web et Gateway sont liés à la
+boucle locale. Les interfaces de démo utilisent des identifiants de client saisis.
+
 Each step has a Git tag and a lesson in `docs/lessons/`.
 
 | Tag | Content |

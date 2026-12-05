@@ -8,6 +8,8 @@ import com.ticketflow.eventservice.dto.AvailabilityResponse;
 import com.ticketflow.eventservice.dto.EventRequest;
 import com.ticketflow.eventservice.dto.SeatRequest;
 import com.ticketflow.eventservice.entities.Event;
+import com.ticketflow.eventservice.entities.CapacityMessage;
+import com.ticketflow.eventservice.repos.CapacityOutbox;
 import com.ticketflow.eventservice.exceptions.CapacityUnavailableException;
 import com.ticketflow.eventservice.exceptions.EventNotFoundException;
 import com.ticketflow.eventservice.exceptions.InvalidEventStateException;
@@ -23,8 +25,11 @@ public class EventService {
 
     private final EventRepo repo;
 
-    public EventService(EventRepo repo) {
+    private final CapacityOutbox outbox;
+
+    public EventService(EventRepo repo, CapacityOutbox outbox) {
         this.repo = repo;
+        this.outbox = outbox;
     }
 
     public Event create(EventRequest request) {
@@ -129,17 +134,28 @@ public class EventService {
         if (updated == 0) {
             throw new CapacityUnavailableException(id, request.quantity());
         }
-        return AvailabilityResponse.from(findManaged(id));
+        Event reserved = findManaged(id);
+        if (reserved.availableCapacity() == 0) {
+            reserved.markSoldOut();
+            outbox.save(new CapacityMessage(id, 0, true));
+        }
+        return AvailabilityResponse.from(reserved);
     }
 
     public AvailabilityResponse release(Long id, SeatRequest request) {
-        findManaged(id);
+        Event before = repo.findLockedById(id).orElseThrow(() -> new EventNotFoundException(id));
+        boolean soldOut = before.hasSoldOut();
         int updated = repo.releaseSeats(id, request.quantity());
         if (updated == 0) {
             throw new IllegalArgumentException(
                     "Cannot release " + request.quantity() + " seats on event " + id);
         }
-        return AvailabilityResponse.from(findManaged(id));
+        Event released = findManaged(id);
+        if (released.isBookable() && soldOut) {
+            released.markSoldOut();
+            outbox.save(new CapacityMessage(id, request.quantity(), false));
+        }
+        return AvailabilityResponse.from(released);
     }
 
     private void validate(EventRequest request) {

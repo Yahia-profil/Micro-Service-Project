@@ -156,7 +156,7 @@ class EventServiceTest {
 
     @Test
     void releaseFailsWhenThereIsNothingToGiveBack() {
-        when(repo.findById(1L)).thenReturn(Optional.of(event(1L, 10)));
+        when(repo.findLockedById(1L)).thenReturn(Optional.of(event(1L, 10)));
         when(repo.releaseSeats(1L, 2)).thenReturn(0);
 
         assertThatThrownBy(() -> service.release(1L, new SeatRequest(2, null)))

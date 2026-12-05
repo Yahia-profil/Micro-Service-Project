@@ -1,6 +1,8 @@
 package com.ticketflow.eventservice.service;
 
 import com.ticketflow.eventservice.entities.Event;
+import com.ticketflow.eventservice.entities.CapacityMessage;
+import com.ticketflow.eventservice.repos.CapacityOutbox;
 import com.ticketflow.eventservice.entities.SeatHold;
 import com.ticketflow.eventservice.exceptions.CapacityUnavailableException;
 import com.ticketflow.eventservice.exceptions.EventNotFoundException;
@@ -19,9 +21,12 @@ public class SeatHoldService {
     private final EventRepo events;
     private final SeatHoldRepo holds;
 
-    public SeatHoldService(EventRepo events, SeatHoldRepo holds) {
+    private final CapacityOutbox outbox;
+
+    public SeatHoldService(EventRepo events, SeatHoldRepo holds, CapacityOutbox outbox) {
         this.events = events;
         this.holds = holds;
+        this.outbox = outbox;
     }
 
     public void reserve(Long eventId, UUID holdId, int quantity, Instant expiresAt, BigDecimal unitPrice) {
@@ -43,6 +48,10 @@ public class SeatHoldService {
         }
         event.adjustManagedSeats(quantity);
         holds.save(new SeatHold(holdId, eventId, quantity, expiresAt));
+        if (event.availableCapacity() == 0) {
+            event.markSoldOut();
+            outbox.save(new CapacityMessage(eventId, 0, true));
+        }
     }
 
     public void pin(Long eventId, UUID holdId) {
@@ -70,8 +79,13 @@ public class SeatHoldService {
 
     private void release(Event event, SeatHold hold) {
         if (hold != null && hold.getState() != SeatHold.State.RELEASED) {
+            boolean soldOut = event.hasSoldOut();
             event.adjustManagedSeats(-hold.getQuantity());
             hold.release();
+            if (event.isBookable() && soldOut) {
+                event.markSoldOut();
+                outbox.save(new CapacityMessage(event.getId(), hold.getQuantity(), false));
+            }
         }
     }
 

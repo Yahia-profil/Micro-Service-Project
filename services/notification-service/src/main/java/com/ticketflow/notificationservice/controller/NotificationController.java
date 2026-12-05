@@ -1,5 +1,7 @@
 package com.ticketflow.notificationservice.controller;
 
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+
 import com.ticketflow.notificationservice.dto.NotificationResponse;
 import com.ticketflow.notificationservice.service.NotificationService;
 import jakarta.validation.constraints.Positive;
@@ -15,6 +17,7 @@ import org.springframework.http.ResponseEntity;
 import java.util.List;
 
 @RestController
+@ConditionalOnProperty(name = "ticketflow.demo.customer-api", havingValue = "true")
 @RequestMapping("/api/notifications")
 public class NotificationController {
 

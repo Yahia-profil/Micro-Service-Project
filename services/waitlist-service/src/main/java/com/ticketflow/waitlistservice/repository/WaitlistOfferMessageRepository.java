@@ -10,4 +10,5 @@ public interface WaitlistOfferMessageRepository
         extends JpaRepository<WaitlistOfferMessage, UUID> {
 
     List<WaitlistOfferMessage> findByEntryId(Long entryId);
+    List<WaitlistOfferMessage> findTop50ByOrderByOccurredAtAscIdAsc();
 }

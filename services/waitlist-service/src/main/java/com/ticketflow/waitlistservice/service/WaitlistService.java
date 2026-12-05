@@ -25,4 +25,5 @@ public interface WaitlistService {
     Optional<WaitlistEntry> handleSeatReleased(UUID messageId, Long eventId, Instant now);
 
     void activate(Long eventId);
+    void bookingConfirmed(Long eventId, Long customerId, Instant confirmedAt);
 }

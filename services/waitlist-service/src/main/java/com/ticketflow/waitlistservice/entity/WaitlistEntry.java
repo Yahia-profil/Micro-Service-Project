@@ -97,4 +97,10 @@ public class WaitlistEntry {
         status = WaitlistStatus.EXPIRED;
         return true;
     }
+
+    public void convertIfOffered(Instant confirmedAt) {
+        if (status == WaitlistStatus.OFFERED && confirmedAt.isBefore(offerExpiresAt)) {
+            status = WaitlistStatus.CONVERTED;
+        }
+    }
 }

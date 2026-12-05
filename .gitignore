@@ -14,5 +14,6 @@ out/
 # Logs & env
 *.log
 .env
+infra/.env.ticketflow-demo
 # Local H2 file databases of the services (TICKETFLOW_DATA_DIR default)
 data/
