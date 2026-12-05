@@ -1,9 +1,36 @@
 openapi: 3.0.3
 info:
-  title: TicketFlow - waitlist-service
+  title: TicketFlow waitlist service
   version: 0.1.0
-  description: >-
-    Initial contract. Endpoints are added here before they are implemented.
-servers:
-  - url: http://localhost:8089
-paths: {}
+paths:
+  /api/waitlist:
+    get:
+      summary: List entries for an event in queue order
+      parameters:
+        - {name: eventId, in: query, required: true, schema: {type: integer, format: int64, minimum: 1}}
+      responses:
+        '200': {description: Ordered waitlist}
+        '400': {description: Invalid event ID}
+    post:
+      summary: Register a customer or return the existing entry
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [eventId, customerId]
+              properties:
+                eventId: {type: integer, format: int64, minimum: 1}
+                customerId: {type: integer, format: int64, minimum: 1}
+      responses:
+        '200': {description: Waitlist entry}
+        '400': {description: Invalid event or customer ID}
+  /api/waitlist/{id}:
+    delete:
+      summary: Withdraw an entry
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: integer, format: int64, minimum: 1}}
+      responses:
+        '204': {description: Entry withdrawn}
+        '404': {description: Entry not found}

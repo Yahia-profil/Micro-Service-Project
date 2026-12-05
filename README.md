@@ -36,10 +36,22 @@ bookings, unreliable payment providers, and asynchronous notifications.
 | `pricing-service` | Promotion quotes and redemption (8090) | Spring Web, JPA, Kafka | Implemented |
 | `ticket-service` | Ticket issuance and ownership-checked lookup (8086) | Spring Web, JPA, Kafka | Implemented |
 | `checkin-service` | QR admission, duplicate prevention and revocation (8087) | Spring Web, JPA, Kafka | Implemented |
-| `notification-service` | Confirmation emails/SMS | Kafka consumer | Planned |
+| `notification-service` | Notification history and simulated delivery (8085) | Spring Web, JPA, Kafka | Implemented |
+| `waitlist-service` | FIFO waitlist and availability offers (8089) | Spring Web, JPA, Kafka | Implemented |
 | `ai-assistant-service` | Read-only catalogue and booking status (8093) | Spring Web, JWT | Implemented |
 
 ## Roadmap
+
+### Application web de démonstration
+
+Démarrer Docker Desktop, puis lancer `powershell -ExecutionPolicy Bypass -File infra/start-demo.ps1`
+depuis la racine. Le frontend est accessible sur `http://localhost:4200` et
+envoie ses requêtes au Gateway. Le script crée un événement si le catalogue
+est vide. Facturation et Reporting affichent une page de maintenance.
+
+Ce profil local utilise le paiement simulé, les notifications journalisées
+et les routes de démonstration. Les ports web et Gateway sont liés à la
+boucle locale. Les interfaces de démo utilisent des identifiants de client saisis.
 
 Each step has a Git tag and a lesson in `docs/lessons/`.
 

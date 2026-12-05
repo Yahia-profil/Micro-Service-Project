@@ -1,9 +1,21 @@
 openapi: 3.0.3
 info:
-  title: TicketFlow - notification-service
+  title: TicketFlow notification service
   version: 0.1.0
-  description: >-
-    Initial contract. Endpoints are added here before they are implemented.
-servers:
-  - url: http://localhost:8085
-paths: {}
+paths:
+  /api/notifications:
+    get:
+      summary: List notifications for a recipient, newest first
+      parameters:
+        - {name: recipient, in: query, required: true, schema: {type: integer, format: int64, minimum: 1}}
+      responses:
+        '200': {description: Notification history}
+        '400': {description: Invalid recipient}
+  /api/notifications/{id}:
+    get:
+      summary: Read a notification
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: integer, format: int64, minimum: 1}}
+      responses:
+        '200': {description: Notification}
+        '404': {description: Notification not found}

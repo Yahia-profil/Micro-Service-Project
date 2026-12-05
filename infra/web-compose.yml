@@ -1,0 +1,30 @@
+services:
+  frontend:
+    build: ../frontend
+    ports:
+      - "127.0.0.1:4200:80"
+    depends_on:
+      - api-gateway
+  api-gateway:
+    environment:
+      TICKETFLOW_GATEWAY_DEMO_ROUTES_ENABLED: "true"
+      TICKETFLOW_ADMISSION_PROFILE: local
+  booking-service:
+    environment:
+      PAYMENT_MODE: remote
+      TICKETFLOW_BOOKING_PUBLISHER_ENABLED: "true"
+  ai-assistant-service:
+    environment:
+      ASSISTANT_ENABLED: "true"
+  notification-service:
+    environment:
+      TICKETFLOW_DEMO_CUSTOMER_API: "true"
+  waitlist-service:
+    environment:
+      TICKETFLOW_DEMO_CUSTOMER_API: "true"
+  ticket-service:
+    environment:
+      SPRING_PROFILES_ACTIVE: local
+  checkin-service:
+    environment:
+      SPRING_PROFILES_ACTIVE: local

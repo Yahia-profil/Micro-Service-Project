@@ -23,7 +23,7 @@ Exemples : `ticketflow.payment.succeeded`, `ticketflow.booking.confirmed`,
 - **3 partitions** par défaut pour tous les topics d'événements.
 - **1 partition** pour `ticketflow.booking.status` (topic compacté, état courant).
 - **Clé = identifiant de l'agrégat** :
-  - `bookingId` pour le parcours réservation (payment, booking, ticket, waitlist) ;
+  - `bookingId` pour le parcours réservation (payment, booking, ticket) ;
   - `eventId` pour la disponibilité (`event.sold-out`, `seat.released`) ;
   - `code` pour `promo.redeemed`.
 - Même clé ⇒ même partition ⇒ ordre garanti pour cet agrégat.
@@ -66,7 +66,7 @@ Le topic ne change pas ; le message porte la version. Enveloppe commune :
 | `ticketflow.payment.failed` | `payment-service` | `booking-service`, `notification-service`, `audit-service` | 3 | `bookingId` | delete |
 | `ticketflow.ticket.issued` | `ticket-service` | `notification-service`, `reporting-service`, `audit-service` | 3 | `bookingId` | delete |
 | `ticketflow.ticket.checked-in` | `checkin-service` | `reporting-service`, `audit-service` | 3 | `bookingId` | delete |
-| `ticketflow.waitlist.offer` | `waitlist-service` | `notification-service` | 3 | `bookingId` | delete |
+| `ticketflow.waitlist.offer` | `waitlist-service` | `notification-service` | 3 | `eventId` | delete |
 | `ticketflow.event.sold-out` | `event-service` (adaptateur intégrateur) | `waitlist-service` | 3 | `eventId` | delete |
 | `ticketflow.seat.released` | `event-service` (adaptateur intégrateur) | `waitlist-service` | 3 | `eventId` | delete |
 | `ticketflow.promo.redeemed` | `pricing-service` | `reporting-service`, `audit-service` | 3 | `code` | delete |
@@ -75,9 +75,9 @@ Notes :
 
 - `audit-service` s'abonne à **tous** les topics avec
   `@KafkaListener(topicPattern = "ticketflow\\..*", groupId = "audit-service")`.
-- Les producteurs `event.sold-out` / `seat.released` ne sont pas dans `event-service`
-  aujourd'hui : l'intégrateur fournit un adaptateur (stub) pour que `waitlist` puisse
-  être développé et démontré.
+- `event-service` publie `event.sold-out` et `seat.released` depuis son outbox. La
+  charge utile contient `eventId` et `quantity`. Une offre précède la réservation
+  éventuelle et utilise donc le numéro de l'événement comme clé.
 - `ticketflow.booking.status` ne sert pas à transporter des événements métier : c'est un
   état compacté (dernier message par clé).
 

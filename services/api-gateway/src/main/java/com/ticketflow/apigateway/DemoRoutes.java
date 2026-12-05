@@ -20,6 +20,10 @@ class DemoRoutes {
                         .uri("lb://pricing-service"))
                 .route("ai-assistant-service", route -> route.path("/api/assistant/**")
                         .uri("lb://ai-assistant-service"))
+                .route("notification-service", route -> route.path("/api/notifications", "/api/notifications/**")
+                        .uri("lb://notification-service"))
+                .route("waitlist-service", route -> route.path("/api/waitlist", "/api/waitlist/**")
+                        .uri("lb://waitlist-service"))
                 .build();
     }
 }

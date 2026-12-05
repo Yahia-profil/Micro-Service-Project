@@ -56,6 +56,15 @@ public class Event {
 
     @Column(nullable = false)
     private int reservedCapacity;
+    private Boolean soldOutOnce;
+
+    public void markSoldOut() {
+        soldOutOnce = true;
+    }
+
+    public boolean hasSoldOut() {
+        return Boolean.TRUE.equals(soldOutOnce) || availableCapacity() == 0;
+    }
 
     @Column(nullable = false)
     private int managedCapacity;

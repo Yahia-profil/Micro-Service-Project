@@ -25,6 +25,18 @@ jobs:
       - name: Build and test all modules
         if: ${{ github.event_name != 'workflow_dispatch' || inputs.module == 'all' }}
         run: ./mvnw -B -ntp verify
+      - uses: actions/setup-node@v4
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.module == 'all' }}
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Build Angular frontend
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.module == 'all' }}
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
       - name: Build and test requested module
         if: ${{ github.event_name == 'workflow_dispatch' && inputs.module != 'all' }}
         env:

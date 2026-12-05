@@ -105,6 +105,10 @@ services:
       - "127.0.0.1:8082:8082"
     environment:
       SPRING_DATASOURCE_URL: jdbc:h2:file:/data/ticketflow
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      SPRING_KAFKA_PRODUCER_KEY_SERIALIZER: org.apache.kafka.common.serialization.StringSerializer
+      SPRING_KAFKA_PRODUCER_VALUE_SERIALIZER: org.apache.kafka.common.serialization.StringSerializer
+      TICKETFLOW_CAPACITY_PUBLISHER_ENABLED: "true"
       SPRING_JPA_HIBERNATE_DDL_AUTO: update
       CONFIG_SERVER_URL: http://config-server:8888
       EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://discovery-server:8761/eureka/
@@ -209,6 +213,10 @@ services:
     environment:
       <<: *kafka-service-env
       SERVER_PORT: 8085
+      SPRING_DATASOURCE_URL: jdbc:h2:file:/data/ticketflow
+      SPRING_JPA_HIBERNATE_DDL_AUTO: update
+    volumes:
+      - notification-data:/data
 
   ticket-service:
     profiles: [admission]
@@ -262,6 +270,10 @@ services:
     environment:
       <<: *kafka-service-env
       SERVER_PORT: 8089
+      SPRING_DATASOURCE_URL: jdbc:h2:file:/data/ticketflow
+      SPRING_JPA_HIBERNATE_DDL_AUTO: update
+    volumes:
+      - waitlist-data:/data
 
   pricing-service:
     profiles: [full, stubs]
@@ -305,6 +317,8 @@ services:
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
 
 volumes:
+  notification-data:
+  waitlist-data:
   kafka-data:
   event-data:
   booking-data:

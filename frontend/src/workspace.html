@@ -1,0 +1,69 @@
+@if (section === 'catalogue') {
+  <div class="intro"><p class="eyebrow">BILLETTERIE</p><h1>Événements à venir</h1><button class="secondary" (click)="loadCatalogue()" [disabled]="busy()">Actualiser</button></div>
+  <div class="catalogue">
+    <section class="cards" aria-label="Événements">
+      @for (event of events(); track event.id) {
+        <article class="event">
+          <div class="event-header"><span>{{event.category}}</span><span>{{event.availableCapacity}} places</span></div>
+          <h2>{{event.title}}</h2><p>{{event.venue}} · {{event.city}}</p>
+          <p>{{event.startsAt | date:'medium'}}</p>
+          <div class="event-footer"><strong>{{event.ticketPrice | currency:'MAD'}}</strong><button (click)="select(event)">Réserver</button></div>
+        </article>
+      } @empty { @if (!busy() && !failed()) { <p>Aucun événement publié.</p> } }
+    </section>
+    @if (selected(); as event) {
+      <aside class="panel"><h2>{{event.title}}</h2>
+        <form (ngSubmit)="reserve()">
+          <label>Numéro client<input name="customerId" type="number" min="1" required [(ngModel)]="customerId"></label>
+          <label>Places<input name="quantity" type="number" min="1" required [(ngModel)]="quantity"></label>
+          <label>Code promo<input name="promo" autocomplete="off" [(ngModel)]="promoCode"></label>
+          <button [disabled]="busy() || event.availableCapacity === 0 || (!!booking() && !booking()?.promotionPending)">Réserver les places</button>
+        </form>
+        @if (booking(); as order) {
+          <p>Réservation #{{order.id}} · {{order.status}}</p>
+          @if (!order.promotionPending) { <strong>{{order.totalAmount | currency:'MAD'}}</strong> }
+          @if (order.status === 'PENDING_PAYMENT') {
+            <label>Résultat du paiement simulé<select [(ngModel)]="outcome"><option value="APPROVED">Approuvé</option><option value="DECLINED">Refusé</option><option value="UNAVAILABLE">Indisponible</option></select></label>
+            <button [disabled]="busy()" (click)="pay()">Valider le paiement</button>
+          }
+        }
+      </aside>
+    }
+  </div>
+} @else if (section === 'billets') {
+  <h1>Mes billets</h1><section class="panel form-panel">
+    <form (ngSubmit)="lookup()"><label>Numéro de réservation<input name="booking" type="number" min="1" required [(ngModel)]="bookingId"></label>
+    <label>Jeton client (profil sécurisé)<input name="bearer" type="password" autocomplete="off" [(ngModel)]="bearer"></label>
+    <button [disabled]="busy()">Consulter le billet</button></form>
+    @if (ticket(); as value) { <p><strong>{{value.code}}</strong> · {{value.status}}</p>@if (value.qrPayload) { <label>Contenu du QR<textarea readonly [value]="value.qrPayload"></textarea></label> } }
+  </section>
+} @else if (section === 'controle') {
+  <h1>Contrôle d’entrée</h1><section class="panel form-panel">
+    <form (ngSubmit)="scan()"><label>Contenu du QR<textarea name="qr" required [(ngModel)]="qr"></textarea></label>
+    <label>Jeton agent (profil sécurisé)<input name="bearer" type="password" autocomplete="off" [(ngModel)]="bearer"></label>
+    <button [disabled]="busy() || !qr.trim()">Contrôler</button></form>
+  </section>
+} @else if (section === 'attente') {
+  <h1>File d’attente</h1><section class="panel form-panel">
+    <label>Numéro d’événement<input type="number" min="1" [(ngModel)]="eventId"></label>
+    <label>Numéro client<input type="number" min="1" [(ngModel)]="customerId"></label>
+    <div class="actions"><button [disabled]="busy()" (click)="waitlist('join')">S’inscrire</button><button class="secondary" [disabled]="busy()" (click)="waitlist('list')">Voir la file</button></div>
+    <label>Numéro d’inscription<input type="number" min="1" [(ngModel)]="entryId"></label>
+    <button class="secondary" [disabled]="busy()" (click)="waitlist('withdraw')">Se retirer</button>
+    @if (entries()) { <pre>{{entries() | json}}</pre> }
+  </section>
+} @else if (section === 'notifications') {
+  <h1>Notifications</h1><section class="panel form-panel">
+    <form (ngSubmit)="notifications()"><label>Numéro client<input type="number" name="customer" min="1" required [(ngModel)]="customerId"></label><button [disabled]="busy()">Afficher</button></form>
+    @for (notice of notices(); track notice.id) { <article class="notice"><strong>{{notice.subject}}</strong><p>{{notice.body}}</p><small>{{notice.sentAt | date:'medium'}}</small></article> }
+  </section>
+} @else {
+  <h1>Assistant</h1><section class="panel form-panel">
+    <form (ngSubmit)="ask()"><label>Question<textarea name="question" required [(ngModel)]="question"></textarea></label>
+    <label>Jeton client (pour une réservation)<input name="bearer" type="password" autocomplete="off" [(ngModel)]="bearer"></label>
+    <button [disabled]="busy() || !question.trim()">Envoyer</button></form>
+    @if (answer()) { <p class="notice">{{answer()}}</p> }
+  </section>
+}
+@if (busy()) { <p role="status">Chargement…</p> }
+@if (message()) { <p class="feedback" [class.error]="failed()" [attr.role]="failed() ? 'alert' : 'status'">{{message()}}</p> }
