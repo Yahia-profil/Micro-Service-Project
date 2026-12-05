@@ -24,6 +24,10 @@ class DemoRoutes {
                         .uri("lb://notification-service"))
                 .route("waitlist-service", route -> route.path("/api/waitlist", "/api/waitlist/**")
                         .uri("lb://waitlist-service"))
+                .route("invoice-service", route -> route.path("/api/invoices", "/api/invoices/**")
+                        .uri("lb://invoice-service"))
+                .route("reporting-service", route -> route.path("/api/reports/**")
+                        .uri("lb://reporting-service"))
                 .build();
     }
 }

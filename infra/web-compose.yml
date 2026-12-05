@@ -4,27 +4,63 @@ services:
     ports:
       - "127.0.0.1:4200:80"
     depends_on:
+      - web-session
+  web-session:
+    image: node:24-alpine
+    command: ["node", "/app/index.mjs"]
+    volumes:
+      - ../frontend/server:/app:ro
+      - web-accounts:/data
+    environment:
+      DEMO_CLIENT_PASSWORD: ${DEMO_CLIENT_PASSWORD:?Configure the demo client password}
+      DEMO_ADMIN_PASSWORD: ${DEMO_ADMIN_PASSWORD:?Configure the demo administrator password}
+      ACCOUNT_DATABASE: /data/accounts.sqlite
+      TICKETFLOW_EVENT_ADMIN_TOKEN: ${TICKETFLOW_EVENT_ADMIN_TOKEN:-}
+    depends_on:
       - api-gateway
   api-gateway:
+    ports: !reset []
     environment:
       TICKETFLOW_GATEWAY_DEMO_ROUTES_ENABLED: "true"
       TICKETFLOW_ADMISSION_PROFILE: local
+      EUREKA_CLIENT_REGISTRY_FETCH_INTERVAL_SECONDS: 5
+      SPRING_CLOUD_LOADBALANCER_CACHE_TTL: 5s
   booking-service:
+    ports: !reset []
     environment:
       PAYMENT_MODE: remote
       TICKETFLOW_BOOKING_PUBLISHER_ENABLED: "true"
   ai-assistant-service:
+    ports: !reset []
     environment:
       ASSISTANT_ENABLED: "true"
   notification-service:
+    ports: !reset []
     environment:
       TICKETFLOW_DEMO_CUSTOMER_API: "true"
   waitlist-service:
+    ports: !reset []
     environment:
       TICKETFLOW_DEMO_CUSTOMER_API: "true"
   ticket-service:
+    ports: !reset []
     environment:
       SPRING_PROFILES_ACTIVE: local
   checkin-service:
+    ports: !reset []
     environment:
       SPRING_PROFILES_ACTIVE: local
+  event-service:
+    ports: !reset []
+    environment:
+      TICKETFLOW_EVENT_ADMIN_TOKEN: ${TICKETFLOW_EVENT_ADMIN_TOKEN:-}
+  pricing-service:
+    ports: !reset []
+  customer-service:
+    ports: !reset []
+  payment-service:
+    ports: !reset []
+  audit-service:
+    ports: !reset []
+volumes:
+  web-accounts:

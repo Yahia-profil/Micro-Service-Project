@@ -8,24 +8,33 @@ import com.ticketflow.eventservice.dto.SeatRequest;
 import com.ticketflow.eventservice.service.EventService;
 import jakarta.validation.Valid;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.support.ServletUriComponentsBuilder;
+import org.springframework.web.server.ResponseStatusException;
 
 @RestController
 @RequestMapping("/api/events")
 public class EventController {
 
     private final EventService service;
+
+    @Value("${ticketflow.event.admin-token:}")
+    private String adminToken;
 
     public EventController(EventService service) {
         this.service = service;
@@ -48,6 +57,17 @@ public class EventController {
             @PageableDefault(size = 20) Pageable pageable) {
         return PageResponse.from(
                 service.search(city, category, q, pageable).map(EventResponse::from));
+    }
+
+    @GetMapping("/manage")
+    PageResponse<EventResponse> listManaged(
+            @RequestHeader(value = "X-Event-Admin-Token", defaultValue = "") String token,
+            @PageableDefault(size = 30, sort = "startsAt") Pageable pageable) {
+        if (adminToken == null || adminToken.length() < 32 || !MessageDigest.isEqual(
+                adminToken.getBytes(StandardCharsets.UTF_8), token.getBytes(StandardCharsets.UTF_8))) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Event administration token required");
+        }
+        return PageResponse.from(service.listManaged(pageable).map(EventResponse::from));
     }
 
     @GetMapping("/{id}")

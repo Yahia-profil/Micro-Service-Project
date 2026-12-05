@@ -1,9 +1,81 @@
 openapi: 3.0.3
 info:
   title: TicketFlow - reporting-service
-  version: 0.1.0
-  description: >-
-    Initial contract. Endpoints are added here before they are implemented.
+  version: 0.2.0
 servers:
   - url: http://localhost:8091
-paths: {}
+paths:
+  /api/reports/sales:
+    get:
+      summary: Ventes et admissions sur une période
+      description: Les dates UTC sont inclusives. Les revenus correspondent aux paiements approuvés.
+      parameters:
+        - name: from
+          in: query
+          required: true
+          schema: {type: string, format: date}
+        - name: to
+          in: query
+          required: true
+          schema: {type: string, format: date}
+      responses:
+        '200':
+          description: Totaux et répartition journalière
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/Counters'}
+                  - type: object
+                    required: [from, to, days]
+                    properties:
+                      from: {type: string, format: date}
+                      to: {type: string, format: date}
+                      days:
+                        type: array
+                        items:
+                          allOf:
+                            - {$ref: '#/components/schemas/Counters'}
+                            - type: object
+                              required: [date]
+                              properties:
+                                date: {type: string, format: date}
+        '400':
+          description: Période invalide
+  /api/reports/occupancy:
+    get:
+      summary: Places vendues, capacité et entrées contrôlées pour un événement
+      parameters:
+        - name: eventId
+          in: query
+          required: true
+          schema: {type: integer, format: int64, minimum: 1}
+      responses:
+        '200':
+          description: Remplissage de l'événement
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [eventId, sold, capacity, checkins]
+                properties:
+                  eventId: {type: integer, format: int64}
+                  sold: {type: integer, format: int64, minimum: 0}
+                  capacity: {type: integer, minimum: 1}
+                  checkins: {type: integer, format: int64, minimum: 0}
+        '400':
+          description: Identifiant invalide
+        '404':
+          description: Événement inconnu
+        '503':
+          description: Capacité temporairement indisponible
+components:
+  schemas:
+    Counters:
+      type: object
+      required: [bookings, revenue, ticketsIssued, checkins]
+      properties:
+        bookings: {type: integer, format: int64, minimum: 0}
+        revenue: {type: number, minimum: 0}
+        ticketsIssued: {type: integer, format: int64, minimum: 0}
+        checkins: {type: integer, format: int64, minimum: 0}

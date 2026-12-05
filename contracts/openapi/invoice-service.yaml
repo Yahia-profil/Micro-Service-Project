@@ -1,9 +1,58 @@
 openapi: 3.0.3
 info:
   title: TicketFlow - invoice-service
-  version: 0.1.0
-  description: >-
-    Initial contract. Endpoints are added here before they are implemented.
+  version: 0.2.0
+  description: Factures émises à la réception d'un paiement approuvé sur Kafka.
 servers:
   - url: http://localhost:8088
-paths: {}
+paths:
+  /api/invoices/{id}:
+    get:
+      summary: Lire une facture par identifiant
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: integer, format: int64, minimum: 1}
+      responses:
+        '200':
+          description: Facture trouvée
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Invoice'}
+        '404':
+          description: Facture introuvable
+  /api/invoices:
+    get:
+      summary: Lister les factures d'une réservation ou d'un client
+      description: Au moins un filtre positif est nécessaire. Lorsque les deux sont fournis, ils se cumulent.
+      parameters:
+        - name: bookingId
+          in: query
+          schema: {type: integer, format: int64, minimum: 1}
+        - name: customerId
+          in: query
+          schema: {type: integer, format: int64, minimum: 1}
+      responses:
+        '200':
+          description: Factures correspondant aux filtres
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/Invoice'}
+        '400':
+          description: Aucun filtre valide
+components:
+  schemas:
+    Invoice:
+      type: object
+      required: [id, paymentId, bookingId, customerId, number, amount, issuedAt]
+      properties:
+        id: {type: integer, format: int64}
+        paymentId: {type: integer, format: int64}
+        bookingId: {type: integer, format: int64}
+        customerId: {type: integer, format: int64}
+        number: {type: string, example: INV-2026-000123}
+        amount: {type: number, minimum: 0}
+        issuedAt: {type: string, format: date-time}
