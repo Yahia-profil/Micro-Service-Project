@@ -26,6 +26,8 @@ function OfferCount($customer) {
 
 Wait-For 'Gateway et catalogue accessibles via le frontend' {
     $null = Invoke-RestMethod "$Base/api/events" -TimeoutSec 8
+    $null = Invoke-RestMethod "$Base/api/bookings" -TimeoutSec 8
+    $null = Invoke-RestMethod "$Base/api/payments?bookingId=1" -TimeoutSec 8
     $null = Invoke-RestMethod "$Base/api/waitlist?eventId=1" -TimeoutSec 8
     $null = Invoke-RestMethod "$Base/api/notifications?recipient=1" -TimeoutSec 8
     return $true
@@ -43,8 +45,9 @@ Post "events/$eventId/publish" @{} | Out-Null
 $first = Post waitlist @{eventId=$eventId; customerId=$customerA}
 $second = Post waitlist @{eventId=$eventId; customerId=$customerB}
 $booking = Post bookings @{eventId=$eventId; customerId=1; quantity=1; unitPrice=100; idempotencyKey=[guid]::NewGuid().ToString()}
-$result = Post "bookings/$($booking.id)/payment" @{outcome='APPROVED'}
-if ($result.status -ne 'CONFIRMED') { throw 'Le paiement devait confirmer la réservation.' }
+Wait-For 'le paiement confirme la réservation' {
+    (Post "bookings/$($booking.id)/payment" @{outcome='APPROVED'}).status -eq 'CONFIRMED'
+}
 Post "bookings/$($booking.id)/cancel" @{} | Out-Null
 
 Wait-For 'la libération réelle offre une place au premier client et le notifie' {
@@ -56,7 +59,7 @@ $release = $messages | Where-Object {
     try { ($_ | ConvertFrom-Json).payload.eventId -eq $eventId } catch { $false }
 } | Select-Object -Last 1
 if (!$release) { throw 'Aucun événement SeatReleased correspondant.' }
-$release | docker exec -i $KafkaContainer /opt/kafka/bin/kafka-console-producer.sh --bootstrap-server localhost:9092 --topic ticketflow.seat.released
+("$eventId|" + $release) | docker exec -i $KafkaContainer /opt/kafka/bin/kafka-console-producer.sh --bootstrap-server localhost:9092 --topic ticketflow.seat.released --property parse.key=true --property 'key.separator=|'
 if ($LASTEXITCODE) { throw 'Le rejeu Kafka a échoué.' }
 Start-Sleep -Seconds 4
 if ((Entry $second.id).status -ne 'WAITING' -or (OfferCount $customerA) -ne 1 -or (OfferCount $customerB) -ne 0) {
