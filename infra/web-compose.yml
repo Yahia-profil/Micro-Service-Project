@@ -31,6 +31,12 @@ services:
     environment:
       PAYMENT_MODE: remote
       TICKETFLOW_BOOKING_PUBLISHER_ENABLED: "true"
+      EUREKA_CLIENT_REGISTRY_FETCH_INTERVAL_SECONDS: 5
+      SPRING_CLOUD_LOADBALANCER_CACHE_TTL: 5s
+  reporting-service:
+    environment:
+      EUREKA_CLIENT_REGISTRY_FETCH_INTERVAL_SECONDS: 5
+      SPRING_CLOUD_LOADBALANCER_CACHE_TTL: 5s
   ai-assistant-service:
     ports: !reset []
     environment:
