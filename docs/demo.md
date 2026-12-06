@@ -10,6 +10,14 @@ Ouvre [TicketFlow](http://127.0.0.1:4200/). Pour le parcours client, crée un co
 
 L’espace **Profil** permet au client d’enregistrer son nom et son téléphone. L’admin peut créer un brouillon dans **Événements**, modifier ses informations, le publier puis le clôturer. Vérifie depuis le catalogue public que seul l’événement publié y apparaît.
 
+Le code `DEMO10` applique une remise de 10 %. Dans **Promotions**, l’admin peut créer un code avec une remise, des dates de validité et un nombre maximal d’utilisations.
+
+Après le démarrage, lance la vérification automatisée avec Node.js 24. Elle crée deux comptes et un événement de test dans la démo locale, vérifie les droits d’accès et exerce les parcours d’achat, puis clôture l’événement.
+
+```powershell
+node infra/smoke-demo.mjs
+```
+
 ## Paiement approuvé
 
 1. Dans le catalogue, ouvre un événement et relève le total avant de confirmer le paiement simulé.
@@ -20,6 +28,8 @@ L’espace **Profil** permet au client d’enregistrer son nom et son téléphon
 ## Refus de paiement
 
 Crée une réservation distincte et choisis **Refusé** dans le simulateur. Son statut devient **Paiement refusé**. La recherche par numéro de réservation ne renvoie aucune facture et le montant n'augmente pas les revenus du rapport.
+
+Pour vérifier une indisponibilité temporaire, sélectionne **Indisponible**, puis reviens dans **Mes billets**. La réservation reste en attente. Sélectionne **Reprendre le paiement** et confirme le paiement avant l’expiration.
 
 ## Service de facturation arrêté
 

@@ -24,7 +24,8 @@ function localDateTime(iso: string) {
   const date = new Date(iso);
   return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 }
-interface Booking { id: number; eventId: number; status: string; totalAmount: number; promotionPending: boolean; }
+interface Booking { id: number; eventId: number; status: string; totalAmount: number; promotionPending: boolean; expiresAt: string; }
+interface Promo { id: number; code: string; percentage: number; validFrom: string; validTo: string; maxUses: number; usedCount: number; }
 interface Ticket { status: string; code: string; qrPayload: string | null; }
 interface Notification { id: number; subject: string; body: string; sentAt: string; }
 interface WaitlistEntry { id: number; customerId: number; position: number; status: string; offerExpiresAt: string | null; }
@@ -183,6 +184,9 @@ class Workspace {
   readonly sales = signal<Sales | null>(null);
   readonly occupancy = signal<Occupancy | null>(null);
   readonly managedEvents = signal<ManagedEvent[]>([]);
+  readonly promos = signal<Promo[]>([]);
+  resumeId: number | null = null;
+  promo = {code: '', percentage: 10, validFrom: '', validTo: '', maxUses: 100};
   readonly statuses: Partial<Record<string, string>> = {
     PENDING_PAYMENT: 'En attente de paiement', CONFIRMED: 'Confirmée', PAYMENT_FAILED: 'Paiement refusé',
     CANCELLED: 'Annulée', VALID: 'Valide', REVOKED: 'Révoqué', WAITING: 'En attente',
@@ -219,6 +223,7 @@ class Workspace {
       this.profile = await firstValueFrom(this.http.get<Profile>('/api/profile'));
     });
     if (this.section === 'gestion') this.action(() => this.refreshManagedEvents());
+    if (this.section === 'promotions') this.action(() => this.loadPromos());
     if (this.section === 'controle') this.qr = this.router.currentNavigation()?.extras.state?.['qr'] ?? '';
   }
 
@@ -285,11 +290,39 @@ class Workspace {
     });
   }
 
-  pay() {
+  pay(id = this.bookingId) {
     return this.action(async () => {
-      const value = await firstValueFrom(this.http.post<Booking>('/api/bookings/' + this.bookingId + '/payment', {outcome: this.outcome}));
-      this.booking.set(value);
-      this.message.set('Statut de la réservation : ' + (this.statuses[value.status] ?? value.status));
+      const value = await firstValueFrom(this.http.post<Booking>('/api/bookings/' + id + '/payment', {outcome: this.outcome}));
+      if (this.section === 'catalogue') this.booking.set(value);
+      if (this.section === 'billets') {
+        this.reservations.update(orders => orders.map(order => order.id === id ? value : order));
+        this.resumeId = value.status === 'PENDING_PAYMENT' ? id : null;
+      }
+      this.message.set(value.status === 'PENDING_PAYMENT'
+        ? 'Le paiement reste en attente. Tu peux réessayer avant l’expiration.'
+        : 'Statut de la réservation : ' + (this.statuses[value.status] ?? value.status));
+    });
+  }
+
+  private async loadPromos() {
+    this.promos.set(await firstValueFrom(this.http.get<Promo[]>('/api/pricing/promos')));
+  }
+
+  createPromo() {
+    return this.action(async () => {
+      const from = new Date(this.promo.validFrom);
+      const to = new Date(this.promo.validTo);
+      if (!(to > from)) {
+        this.failed.set(true);
+        this.message.set('La fin doit être postérieure au début.');
+        return;
+      }
+      const created = await firstValueFrom(this.http.post<Promo>('/api/pricing/promos', {
+        ...this.promo, code: this.promo.code.trim().toUpperCase(), validFrom: from.toISOString(), validTo: to.toISOString()
+      }));
+      this.promos.update(promos => [...promos, created]);
+      this.promo.code = '';
+      this.message.set('Code promo créé.');
     });
   }
 
@@ -485,7 +518,8 @@ class App {
     {path:'/attente',label:'File d’attente',role:'client'}, {path:'/notifications',label:'Notifications',role:'client'},
     {path:'/assistant',label:'Assistant',role:'client'}, {path:'/mes-factures',label:'Mes factures',role:'client'},
     {path:'/profil',label:'Profil',role:'client'}, {path:'/gestion',label:'Événements',role:'admin'},
-    {path:'/facturation',label:'Facturation',role:'admin'}, {path:'/reporting',label:'Reporting',role:'admin'}
+    {path:'/facturation',label:'Facturation',role:'admin'}, {path:'/reporting',label:'Reporting',role:'admin'},
+    {path:'/promotions',label:'Promotions',role:'admin'}
     ].filter(link => !link.role || link.role === role);
   });
 }
@@ -498,6 +532,7 @@ bootstrapApplication(App, {providers: [{provide: LOCALE_ID, useValue: 'fr'}, pro
   {path:'controle', component:Workspace, canActivate:[access('admin')], data:{section:'controle'}},
   ...['billets','attente','notifications','assistant','profil'].map(path => ({path, component:Workspace, canActivate:[access('client')], data:{section:path}})),
   {path:'gestion', component:Workspace, canActivate:[access('admin')], data:{section:'gestion'}},
+  {path:'promotions', component:Workspace, canActivate:[access('admin')], data:{section:'promotions'}},
   {path:'mes-factures', component:Workspace, canActivate:[access('client')], data:{section:'factures'}},
   {path:'facturation', component:Workspace, canActivate:[access('admin')], data:{section:'facturation'}},
   {path:'reporting', component:Workspace, canActivate:[access('admin')], data:{section:'reporting'}},

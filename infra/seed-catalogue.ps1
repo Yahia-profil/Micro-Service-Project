@@ -13,7 +13,6 @@ $fixtures = @(
 
 $publishedTitles = (Invoke-RestMethod "$Base/api/events?size=100" -TimeoutSec 10).content.title
 $pending = $fixtures | Where-Object { $_.title -notin $publishedTitles }
-if (!$pending) { return }
 $line = Get-Content -LiteralPath $EnvFile | Where-Object { $_ -match '^DEMO_ADMIN_PASSWORD=' } | Select-Object -First 1
 $login = @{ email = 'admin@ticketflow.test'; password = ($line -split '=', 2)[1] } | ConvertTo-Json
 Invoke-RestMethod "$Base/api/session" -Method Post -ContentType 'application/json' -Body $login -SessionVariable session -TimeoutSec 10 | Out-Null
@@ -33,4 +32,22 @@ foreach ($fixture in $pending) {
     $event = Invoke-RestMethod "$Base/api/events" -Method Post -ContentType 'application/json; charset=utf-8' -Body $body -WebSession $session -TimeoutSec 10
     Invoke-RestMethod "$Base/api/events/$($event.id)/publish" -Method Post -ContentType 'application/json' -Body '{}' -WebSession $session -TimeoutSec 10 | Out-Null
     Write-Output "Publié $($event.title)"
+}
+
+$deadline = [DateTimeOffset]::UtcNow.AddMinutes(2)
+while ($true) {
+    try {
+        $promos = Invoke-RestMethod "$Base/api/pricing/promos" -WebSession $session -TimeoutSec 10
+        break
+    } catch {
+        if ([DateTimeOffset]::UtcNow -ge $deadline -or $_.Exception.Response.StatusCode -in 401, 403) { throw }
+        Start-Sleep -Seconds 3
+    }
+}
+if ('DEMO10' -notin $promos.code) {
+    $now = [DateTimeOffset]::UtcNow
+    $promo = @{code='DEMO10'; percentage=10; validFrom=$now.AddMinutes(-1).ToString('o');
+        validTo=$now.AddYears(1).ToString('o'); maxUses=100} | ConvertTo-Json
+    Invoke-RestMethod "$Base/api/pricing/promos" -Method Post -ContentType 'application/json' -Body $promo -WebSession $session -TimeoutSec 10 | Out-Null
+    Write-Output 'Code de démonstration créé : DEMO10'
 }

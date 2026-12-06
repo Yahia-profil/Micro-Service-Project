@@ -19,8 +19,12 @@ try {
         'event-service','booking-service','payment-service','audit-service','pricing-service',
         'ai-assistant-service','ticket-service','checkin-service','waitlist-service','notification-service',
         'invoice-service','reporting-service')
-    docker compose --env-file $envFile -f infra/docker-compose.yml -f infra/web-compose.yml --profile full --profile admission up -d --build @services
-    if ($LASTEXITCODE) { throw 'Docker Compose failed.' }
+    $compose = @('--env-file', $envFile, '-f', 'infra/docker-compose.yml', '-f', 'infra/web-compose.yml',
+        '--profile', 'full', '--profile', 'admission')
+    docker compose --parallel 1 @compose build @services
+    if ($LASTEXITCODE) { throw 'La construction des images TicketFlow a échoué.' }
+    docker compose @compose up -d --no-build @services
+    if ($LASTEXITCODE) { throw 'Le démarrage des conteneurs TicketFlow a échoué.' }
     $base = 'http://127.0.0.1:4200'
     $deadline = [DateTimeOffset]::UtcNow.AddMinutes(5)
     do {

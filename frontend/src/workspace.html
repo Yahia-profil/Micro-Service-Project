@@ -67,7 +67,19 @@
             @if (reservation.status === 'CONFIRMED') {
               <button class="secondary" [disabled]="busy()" (click)="bookingId = reservation.id; lookup()">Ouvrir le billet</button>
             }
+            @if (reservation.status === 'PENDING_PAYMENT') {
+              <button class="secondary" [disabled]="busy()" (click)="resumeId = reservation.id">Reprendre le paiement</button>
+            }
           </li>
+          @if (resumeId === reservation.id && reservation.status === 'PENDING_PAYMENT') {
+            <li>
+              <div>
+                <p>Places retenues jusqu’à {{reservation.expiresAt | date:'short'}}.</p>
+                <label>Résultat du paiement simulé<select [(ngModel)]="outcome"><option value="APPROVED">Approuvé</option><option value="DECLINED">Refusé</option><option value="UNAVAILABLE">Indisponible</option></select></label>
+                <button [disabled]="busy()" (click)="pay(reservation.id)">Valider le paiement</button>
+              </div>
+            </li>
+          }
         }
       </ul>
     }
@@ -160,6 +172,29 @@
       <label>Capacité<input name="capacity" type="number" min="1" step="1" required [(ngModel)]="eventForm.totalCapacity"></label>
       <label>Prix du billet (DH)<input name="price" type="number" min="0.01" step="0.01" required [(ngModel)]="eventForm.ticketPrice"></label>
       <button [disabled]="busy() || edition.invalid">Enregistrer l’événement</button>
+    </form>
+  </div>
+} @else if (section === 'promotions') {
+  <h1>Promotions</h1>
+  <div class="report-grid">
+    <section class="panel">
+      <h2>Codes enregistrés</h2>
+      <ul class="queue">
+        @for (item of promos(); track item.id) {
+          <li><div><strong>{{item.code}} · {{item.percentage}} %</strong>
+            <p>Du {{item.validFrom | date:'short'}} au {{item.validTo | date:'short'}}</p></div>
+            <span class="chip">{{item.usedCount}} / {{item.maxUses}} utilisations</span></li>
+        } @empty { <li>Aucun code promo.</li> }
+      </ul>
+    </section>
+    <form class="panel" (ngSubmit)="createPromo()" #promotion="ngForm">
+      <h2>Créer un code</h2>
+      <label>Code<input name="code" maxlength="50" required [(ngModel)]="promo.code"></label>
+      <label>Réduction (%)<input name="discount" type="number" min="0.01" max="100" step="0.01" required [(ngModel)]="promo.percentage"></label>
+      <label>Début (heure locale)<input name="promoStart" type="datetime-local" required [(ngModel)]="promo.validFrom"></label>
+      <label>Fin (heure locale)<input name="promoEnd" type="datetime-local" required [(ngModel)]="promo.validTo"></label>
+      <label>Utilisations maximum<input name="uses" type="number" min="1" step="1" required [(ngModel)]="promo.maxUses"></label>
+      <button [disabled]="busy() || promotion.invalid || !promo.code.trim()">Créer le code promo</button>
     </form>
   </div>
 } @else if (section === 'factures' || section === 'facturation') {

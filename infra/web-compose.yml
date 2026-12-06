@@ -15,6 +15,7 @@ services:
       DEMO_CLIENT_PASSWORD: ${DEMO_CLIENT_PASSWORD:?Configure the demo client password}
       DEMO_ADMIN_PASSWORD: ${DEMO_ADMIN_PASSWORD:?Configure the demo administrator password}
       ACCOUNT_DATABASE: /data/accounts.sqlite
+      PRICING_ADMIN_TOKEN: ${PRICING_ADMIN_TOKEN:-}
       TICKETFLOW_EVENT_ADMIN_TOKEN: ${TICKETFLOW_EVENT_ADMIN_TOKEN:-}
     depends_on:
       - api-gateway

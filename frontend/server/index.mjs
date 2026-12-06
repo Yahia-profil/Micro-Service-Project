@@ -162,6 +162,11 @@ async function handle(req, res) {
   if (!account) fail(401, 'Connecte-toi pour continuer.');
 
   if (account.role === 'admin') {
+    if (path === '/api/pricing/promos' && ['GET', 'POST'].includes(method)) {
+      return relay(res, await upstream(path, method, method === 'POST' ? await jsonBody(req) : undefined, {
+        'X-Pricing-Admin-Token': process.env.PRICING_ADMIN_TOKEN ?? ''
+      }));
+    }
     if (method === 'GET' && path === '/api/events/manage') {
       return relay(res, await upstream(path + url.search, method, undefined, {
         'X-Event-Admin-Token': process.env.TICKETFLOW_EVENT_ADMIN_TOKEN ?? ''
