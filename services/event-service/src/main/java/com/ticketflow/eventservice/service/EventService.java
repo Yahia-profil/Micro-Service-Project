@@ -67,6 +67,11 @@ public class EventService {
         return repo.search(PUBLISHED, emptyToNull(city), emptyToNull(category), emptyToNull(q), pageable);
     }
 
+    @Transactional(readOnly = true)
+    public Page<Event> listManaged(Pageable pageable) {
+        return repo.findAll(pageable);
+    }
+
     public Event update(Long id, EventRequest request) {
         validate(request);
         Event event = findManaged(id);

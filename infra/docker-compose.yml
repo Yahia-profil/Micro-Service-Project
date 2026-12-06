@@ -260,6 +260,15 @@ services:
     environment:
       <<: *kafka-service-env
       SERVER_PORT: 8088
+      SPRING_DATASOURCE_URL: jdbc:h2:file:/data/ticketflow
+      SPRING_JPA_HIBERNATE_DDL_AUTO: update
+    volumes:
+      - invoice-data:/data
+    healthcheck:
+      test: ["CMD", "bash", "-ec", "exec 3<>/dev/tcp/127.0.0.1/8088; printf 'GET /actuator/health HTTP/1.0\\r\\n\\r\\n' >&3; read -r status <&3; [[ \"$$status\" == *' 200 '* ]]"]
+      interval: 15s
+      timeout: 5s
+      retries: 8
 
   waitlist-service:
     profiles: [full, stubs]
@@ -300,6 +309,15 @@ services:
     environment:
       <<: *kafka-service-env
       SERVER_PORT: 8091
+      SPRING_DATASOURCE_URL: jdbc:h2:file:/data/ticketflow
+      SPRING_JPA_HIBERNATE_DDL_AUTO: update
+    volumes:
+      - reporting-data:/data
+    healthcheck:
+      test: ["CMD", "bash", "-ec", "exec 3<>/dev/tcp/127.0.0.1/8091; printf 'GET /actuator/health HTTP/1.0\\r\\n\\r\\n' >&3; read -r status <&3; [[ \"$$status\" == *' 200 '* ]]"]
+      interval: 15s
+      timeout: 5s
+      retries: 8
 
   ai-assistant-service:
     profiles: [full, stubs]
@@ -317,6 +335,8 @@ services:
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
 
 volumes:
+  invoice-data:
+  reporting-data:
   notification-data:
   waitlist-data:
   kafka-data:

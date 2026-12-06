@@ -10,11 +10,21 @@ try {
             "$_=$([guid]::NewGuid().ToString('N'))$([guid]::NewGuid().ToString('N'))"
         } | Set-Content -LiteralPath $envFile
     }
+    foreach ($key in @('DEMO_CLIENT_PASSWORD', 'DEMO_ADMIN_PASSWORD', 'TICKETFLOW_EVENT_ADMIN_TOKEN')) {
+        if (!(Select-String -Path $envFile -Pattern "^$key=" -Quiet)) {
+            "$key=$([guid]::NewGuid().ToString('N'))" | Add-Content -LiteralPath $envFile
+        }
+    }
     $services = @('frontend','config-server','discovery-server','kafka','api-gateway','customer-service',
         'event-service','booking-service','payment-service','audit-service','pricing-service',
-        'ai-assistant-service','ticket-service','checkin-service','waitlist-service','notification-service')
-    docker compose --env-file $envFile -f infra/docker-compose.yml -f infra/web-compose.yml --profile full --profile admission up -d --build @services
-    if ($LASTEXITCODE) { throw 'Docker Compose failed.' }
+        'ai-assistant-service','ticket-service','checkin-service','waitlist-service','notification-service',
+        'invoice-service','reporting-service')
+    $compose = @('--env-file', $envFile, '-f', 'infra/docker-compose.yml', '-f', 'infra/web-compose.yml',
+        '--profile', 'full', '--profile', 'admission')
+    docker compose --parallel 1 @compose build @services
+    if ($LASTEXITCODE) { throw 'La construction des images TicketFlow a échoué.' }
+    docker compose @compose up -d --no-build @services
+    if ($LASTEXITCODE) { throw 'Le démarrage des conteneurs TicketFlow a échoué.' }
     $base = 'http://127.0.0.1:4200'
     $deadline = [DateTimeOffset]::UtcNow.AddMinutes(5)
     do {
@@ -27,16 +37,8 @@ try {
         }
     } while ([DateTimeOffset]::UtcNow -lt $deadline)
     if (!$ready) { throw 'Le catalogue est indisponible.' }
-    if (!$NoSeed -and !$events.content) {
-        $start = [DateTimeOffset]::UtcNow.AddDays(5)
-        $body = @{
-            title='Rabat Sessions'; description='Une soirée de musique live à Rabat.'
-            city='Rabat'; venue='Salle de concert'; category='Music'
-            startsAt=$start.ToString('o'); endsAt=$start.AddHours(2).ToString('o')
-            totalCapacity=30; ticketPrice=120
-        } | ConvertTo-Json
-        $event = Invoke-RestMethod "$base/api/events" -Method Post -ContentType 'application/json' -Body $body -TimeoutSec 10
-        Invoke-RestMethod "$base/api/events/$($event.id)/publish" -Method Post -ContentType 'application/json' -Body '{}' -TimeoutSec 10 | Out-Null
+    if (!$NoSeed) {
+        & "$PSScriptRoot/seed-catalogue.ps1" -Base $base -EnvFile (Resolve-Path $envFile).Path
     }
     Write-Output "TicketFlow est disponible sur $base"
 } finally {
