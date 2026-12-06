@@ -1,122 +1,46 @@
 # TicketFlow
 
-**A hands-on reference project for learning Spring Cloud and microservices, built around a real-world ticket booking platform.**
+**TicketFlow est le projet de billetterie en ligne de notre équipe.** Il permet de trouver un événement, de réserver des places, de simuler un paiement et de présenter un billet QR à l’entrée.
 
-TicketFlow is an open-source educational project that takes you from
-"what is a microservice?" to building resilient, event-driven, observable
-distributed systems with the Spring ecosystem.
+## Fonctionnalités
 
-Instead of yet another e-commerce demo, it tackles problems that naturally
-require distributed-systems patterns: limited seat inventory, concurrent
-bookings, unreliable payment providers, and asynchronous notifications.
+| Espace | Actions |
+| --- | --- |
+| Visiteur | Consulter le catalogue et filtrer par ville, catégorie ou mot-clé |
+| Client | Créer un compte, modifier son profil, réserver, reprendre un paiement en attente, télécharger son billet, consulter ses factures et notifications, gérer son inscription en file d’attente et interroger l’assistant |
+| Administrateur | Créer, modifier, publier et clôturer des événements, gérer les promotions, contrôler les billets QR, rechercher les factures et consulter les ventes et le remplissage |
 
-Le cahier des charges détaillé (en français) est disponible dans
-[`docs/CAHIER_DES_CHARGES.md`](docs/CAHIER_DES_CHARGES.md). Il distingue les
-composants déjà présents des éléments planifiés et des choix restant à valider.
+## Lancer la démonstration
 
-## What you will learn
+Installez Git, Docker Desktop et PowerShell. Démarrez Docker Desktop, puis exécutez les commandes suivantes. La version fonctionnelle de la démo est sur `develop`.
 
-- **Service discovery & routing**: Eureka and Spring Cloud Gateway
-- **Centralized configuration**: Spring Cloud Config with dynamic refresh
-- **Inter-service communication**: declarative REST clients with OpenFeign
-- **Resilience**: circuit breaker, retry, timeout, bulkhead and fallbacks (Resilience4J)
-- **Event-driven architecture**: asynchronous messaging with Apache Kafka
-- **Distributed transactions**: Saga pattern, Outbox pattern, idempotency
-- **Containerization**: Docker and Docker Compose
-- **AI integration** *(later)*: natural-language search and RAG assistant with Spring AI
+```powershell
+git clone --branch develop https://github.com/Yahia-profil/Micro-Service-Project.git
+cd Micro-Service-Project
+powershell -ExecutionPolicy Bypass -File infra/start-demo.ps1
+```
 
-## Architecture
+Ouvrez [TicketFlow en local](http://127.0.0.1:4200/). Le premier lancement construit les images, peuple le catalogue et crée le code de réduction `DEMO10`. Les comptes de démo et les scénarios de test sont décrits dans le [guide de démonstration](https://github.com/Yahia-profil/Micro-Service-Project/blob/develop/docs/demo.md). Les paiements et l’envoi des notifications sont simulés dans cet environnement.
 
-| Module | Role | Key technology | Status |
-|---|---|---|---|
-| `customer-service` | Customer profiles (CRUD) | Spring Web, JPA | Done |
-| `api-gateway` | Single entry point, routing, rate limiting | Spring Cloud Gateway | Done |
-| `discovery-server` | Service registry | Eureka | Done |
-| `event-service` | Events catalog (create, publish, close) | Spring Web, JPA | Done |
-| `config-server` | Centralized configuration | Spring Cloud Config | Done |
-| `booking-service` | Booking and seat locking | OpenFeign, Resilience4J | Planned |
-| `payment-service` | Simulated payment provider (random failures) | Resilience4J | Planned |
-| `notification-service` | Confirmation emails/SMS | Kafka consumer | Planned |
-| `web-frontend` | Event catalog and customer booking journey | Angular | Planned |
-| `ai-assistant-service` | Read-only assistant via Telegram | Cloud AI provider + Telegram Bot API (to be confirmed) | Planned |
+## Architecture et tests
 
-## Roadmap
+L’interface Angular utilise un service de session web et Spring Cloud Gateway. Les services Java 21 et Spring Boot utilisent Eureka pour la découverte, Spring Cloud Config pour leur configuration, OpenFeign pour les appels synchrones et Kafka pour les échanges asynchrones. Les services métier utilisent H2, et les comptes de la démo web utilisent SQLite.
 
-Each step is developed on a `feature/step-XX-...` branch and frozen with a `step-XX-...` tag once merged. The numbering follows the cahier des charges; only steps already tagged are available.
+- `frontend/` contient l’interface Angular et le service de session web.
+- `services/` contient les microservices.
+- `infra/` contient Docker Compose, les scripts de démo et le test de bout en bout.
+- `contracts/` et `docs/` contiennent les contrats d’API, le cahier des charges et la documentation.
 
-| Step | Content |
-|---|---|
-| `step-00-setup` | Parent POM, repo structure, CI |
-| `step-01-customer-service` | First business service |
-| `step-02-gateway-static` | Gateway with static routes |
-| `step-03-discovery` | Eureka + load-balanced routing |
-| `step-04-event-service` | Second business service |
-| `step-05-config` | Config Server |
-| `step-06-persistence` | PostgreSQL per service + Flyway migrations |
-| `step-07-api-contract` | `/api/v1`, OpenAPI, explicit gateway routes |
-| `step-08-security` | Keycloak, JWT, roles |
-| `step-09-catalog` | Catalog features (search, pagination) |
-| `step-10-customer-profile` | Customer profile bound to the identity |
-| `step-11-booking` | booking-service + OpenFeign |
-| `step-12-resilience` | Resilience4J |
-| `step-13-payment` | Simulated payment service |
-| `step-14-kafka` | Versioned events, outbox, DLT |
-| `step-15-saga` | Saga, idempotency |
-| `step-16-ticket` | Ticket issuing |
-| `step-17-notification` | notification-service |
-| `step-18-observability` | Tracing and metrics |
-| `step-19-mcp-tools` | MCP tool server |
-| `step-20-assistant` | AI assistant |
-| `step-21-telegram-link` | Telegram account linking |
-| `step-22-reports` | Reports |
-| `step-23-web-catalog` | Angular catalog |
-| `step-24-web-client` | Angular customer journey |
-| `step-25-web-admin` | Angular back-office |
-| `step-26-docs-demo` | Documentation and demo |
+Pour lancer les tests Maven, installez Java 21 puis exécutez `./mvnw.cmd -B -ntp verify` à la racine du dépôt. Avec la démo démarrée et Node.js 24 installé, exécutez `node infra/smoke-demo.mjs` pour vérifier le parcours de bout en bout.
 
-To follow a lesson, check out its tag: `git checkout step-01-customer-service`.
-Start order with Docker Compose is handled for you: config-server, discovery-server, then the services.
+## Équipe TicketFlow
 
-## Tech stack
+| Membre | Périmètre |
+| --- | --- |
+| Yahia Toutiya | Paiement, audit et intégration |
+| Karim Mekouar | Billets QR et contrôle des entrées |
+| Saki Ayman | Notifications, file d’attente et coordination du frontend |
+| Zoubaidi Yazid | Facturation, reporting et scénarios de démonstration |
+| Meriem El Bachir | Promotions, assistant et décisions d’architecture |
 
-Java 21 · Spring Boot 4 · Spring Cloud 2025.1 · Resilience4J · Apache Kafka ·
-PostgreSQL · Docker / Docker Compose · Spring AI (later)
-
-## Repository structure
-
-    ticketflow/
-    ├── docs/            # lessons, ADRs, templates
-    ├── infra/           # docker-compose and infrastructure config
-    ├── config-repo/     # configuration served by the config server
-    └── services/        # one folder per microservice, each with its own README
-
-Every module is independently runnable and testable, and documents itself in
-its own `README.md`.
-
-## Getting started
-
-Prerequisites: JDK 21, Maven (or the included wrapper), Docker.
-
-    git clone https://github.com/<your-user>/ticketflow.git
-    cd ticketflow
-    mvn clean verify
-
-## Who is this for?
-
-Java developers who know Spring Boot basics and want to move into
-microservices, and anyone preparing for backend or architecture interviews.
-
-<!--
-## Contributing
-
-Contributions, issues and exercises are welcome. A `CONTRIBUTING.md` will be
-added soon.
--->
-
-## License
-
-To be defined (MIT recommended for an educational project).
-
-## Author
-
-**AHAIDOUS Khadija**   | [GitHub](https://github.com/kahaidous>) · [LinkedIn](https://www.linkedin.com/in/khadijaahaidous)
+Le projet s’appuie sur un socle pédagogique Spring Cloud pour lequel nous remercions Khadija Ahaidous. Le développement et l’intégration de cette version de TicketFlow sont assurés par l’équipe ci-dessus.
